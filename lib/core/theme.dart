@@ -21,7 +21,7 @@ class AppTheme {
     return ThemeData(
       useMaterial3: true,
       colorScheme: colorScheme,
-      fontFamily: 'ArabicSans',
+      fontFamily: 'IBMPlexSansArabic',
       scaffoldBackgroundColor: surfaceLight,
       appBarTheme: const AppBarTheme(
         backgroundColor: primaryNavy,

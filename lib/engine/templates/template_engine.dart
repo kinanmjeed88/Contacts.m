@@ -1,6 +1,7 @@
 import 'package:uuid/uuid.dart';
 import '../../core/constants.dart';
 import '../../domain/document_models.dart';
+import 'additional_templates.dart';
 
 class TemplateEngine {
   static const _uuid = Uuid();
@@ -15,6 +16,7 @@ class TemplateEngine {
       _modernAdministrativeOrder(),
       _schoolStudentStatusForm(),
       _councilMeetingAgenda(),
+      ...AdditionalOfficialTemplates.all(),
     ];
   }
 

@@ -9,8 +9,8 @@ import '../../engine/persistence/project_repository.dart';
 import '../../engine/rendering/document_renderer.dart';
 import '../widgets/editor_canvas.dart';
 import '../widgets/export_dialog.dart';
-import '../widgets/layers_panel.dart';
-import '../widgets/properties_panel.dart';
+import '../widgets/inspector_panel.dart';
+import '../widgets/text_formatting_toolbar.dart';
 
 class EditorScreen extends StatefulWidget {
   final OfficialDocument initialDocument;
@@ -31,7 +31,6 @@ class EditorScreen extends StatefulWidget {
 class _EditorScreenState extends State<EditorScreen> {
   late final DocumentController _controller;
   Timer? _autoSaveTimer;
-  int _inspectorTab = 0; // 0 = Properties, 1 = Layers
   String _statusText = 'جاهز للتحرير';
 
   @override
@@ -280,6 +279,16 @@ class _EditorScreenState extends State<EditorScreen> {
           _buildQuickToolsBar(),
           const Divider(height: 1),
 
+          // Contextual Top Text Formatting Bar — appears ONLY when a text element is selected
+          if (_controller.singleSelected != null &&
+              _controller.singleSelected!.type == ElementType.text) ...[
+            TextFormattingToolbar(
+              controller: _controller,
+              element: _controller.singleSelected!,
+            ),
+            const Divider(height: 1),
+          ],
+
           // Main Workspace
           Expanded(
             child: Row(
@@ -298,7 +307,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   const VerticalDivider(width: 1),
                   SizedBox(
                     width: 300,
-                    child: _buildInspectorPanel(),
+                    child: InspectorPanel(controller: _controller),
                   ),
                 ],
               ],
@@ -465,81 +474,15 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  Widget _buildInspectorPanel() {
-    return Container(
-      color: Colors.white,
-      child: Column(
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _inspectorTab = 0),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: _inspectorTab == 0
-                              ? AppTheme.primaryNavy
-                              : Colors.transparent,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    child: const Center(
-                      child: Text(
-                        'الخصائص',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: InkWell(
-                  onTap: () => setState(() => _inspectorTab = 1),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    decoration: BoxDecoration(
-                      border: Border(
-                        bottom: BorderSide(
-                          color: _inspectorTab == 1
-                              ? AppTheme.primaryNavy
-                              : Colors.transparent,
-                          width: 2,
-                        ),
-                      ),
-                    ),
-                    child: const Center(
-                      child: Text(
-                        'الطبقات',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Divider(height: 1),
-          Expanded(
-            child: _inspectorTab == 0
-                ? PropertiesPanel(controller: _controller)
-                : LayersPanel(controller: _controller),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _showMobileInspector(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      builder: (_) => SizedBox(
-        height: MediaQuery.of(context).size.height * 0.65,
-        child: _buildInspectorPanel(),
+      builder: (_) => SafeArea(
+        child: SizedBox(
+          height: MediaQuery.of(context).size.height * 0.72,
+          child: InspectorPanel(controller: _controller),
+        ),
       ),
     );
   }

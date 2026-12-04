@@ -46,7 +46,7 @@ class DocTextStyle {
   final double letterSpacing;
 
   const DocTextStyle({
-    this.fontFamily = 'ArabicSans',
+    this.fontFamily = 'IBMPlexSansArabic',
     this.fontSizeMm = 4.5,
     this.bold = false,
     this.italic = false,

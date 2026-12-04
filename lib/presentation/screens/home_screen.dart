@@ -88,22 +88,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 leading: const Icon(Icons.auto_awesome_mosaic_outlined,
                     color: AppTheme.accentGold),
                 title: const Text('اختيار نموذج رسمي جاهز'),
-                subtitle: const Text(
-                    '6 نماذج عراقية رسمية قابلة للتحرير الكامل'),
+                subtitle: Text(
+                    '${_builtInTemplates.length} نموذجاً عراقياً رسمياً قابلاً للتحرير الكامل'),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   setState(() => _selectedSection = 1);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.image_search_outlined,
-                    color: Colors.teal),
-                title: const Text('تصميم من صورة مرجعية'),
-                subtitle: const Text(
-                    'استخدام صورة مرجعية كطبقة خلفية وبناء العناصر فوقها'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  setState(() => _selectedSection = 4);
                 },
               ),
               ListTile(
@@ -193,10 +182,9 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildNavList({required bool closeDrawer}) {
     final items = [
       (Icons.dashboard_outlined, 'الرئيسية والمشاريع'),
-      (Icons.auto_awesome_mosaic_outlined, 'النماذج الرسمية'),
+      (Icons.auto_awesome_mosaic_outlined, 'النماذج الرسمية (${_builtInTemplates.length})'),
       (Icons.bookmarks_outlined, 'قوالبي'),
       (Icons.perm_media_outlined, 'مكتبة الأصول'),
-      (Icons.photo_library_outlined, 'الصور المرجعية (20)'),
       (Icons.settings_outlined, 'الإعدادات'),
     ];
 
@@ -241,8 +229,6 @@ class _HomeScreenState extends State<HomeScreen> {
       case 3:
         return _buildAssetsSection();
       case 4:
-        return _buildReferenceGallery();
-      case 5:
         return _buildSettingsSection();
       default:
         return _buildProjectsSection();
@@ -616,54 +602,6 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
         ),
       ],
-    );
-  }
-
-  Widget _buildReferenceGallery() {
-    return GridView.builder(
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 240,
-        childAspectRatio: 0.68,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemCount: AppConstants.referenceImages.length,
-      itemBuilder: (context, index) {
-        final assetPath = AppConstants.referenceImages[index];
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => _openEditor(
-              TemplateEngine.createFromReferenceImage(
-                imagePath: assetPath,
-                isBundled: true,
-                name: 'كتاب مرجعي #${index + 1}',
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: Image.asset(
-                    assetPath,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(8),
-                  child: Text(
-                    'مرجع #${index + 1} — استخدام كطبقة مرجعية',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
     );
   }
 

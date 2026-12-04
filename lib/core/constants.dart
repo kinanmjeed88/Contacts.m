@@ -6,7 +6,7 @@ class AppConstants {
   static const String appNameAr = 'استوديو الكتب الرسمية';
   static const String appNameEn = 'Kutub Official Studio';
   static const String applicationId = 'iq.official.kutub_studio';
-  static const String version = '1.0.0';
+  static const String version = '1.1.0';
 
   // Standard A4 in logical millimeters
   static const double a4WidthMm = 210.0;
@@ -20,13 +20,21 @@ class AppConstants {
   static double pxToMmAtDpi(double px, int dpi) => (px * 25.4) / dpi;
 
   static const List<String> availableFonts = [
-    'ArabicSans',
-    'ArabicSerif',
+    'IBMPlexSansArabic',
+    'Amiri',
+    'Cairo',
+    'Tajawal',
+    'Almarai',
+    'NotoKufiArabic',
   ];
 
   static const Map<String, String> fontLabels = {
-    'ArabicSans': 'الخط العربي الرسمي (Sans)',
-    'ArabicSerif': 'الخط العربي الكلاسيكي (Serif)',
+    'IBMPlexSansArabic': 'IBM Plex Sans Arabic (واضح وحديث)',
+    'Amiri': 'Amiri (نسخ مطبعي كلاسيكي)',
+    'Cairo': 'Cairo (عصري متوازن)',
+    'Tajawal': 'Tajawal (مريح للقراءة)',
+    'Almarai': 'Almarai (مختصر أنيق)',
+    'NotoKufiArabic': 'Noto Kufi Arabic (كوفي هندسي)',
   };
 
   static const List<Color> officialPalette = [
@@ -40,28 +48,5 @@ class AppConstants {
     Color(0xFF5D4037), // بني كلاسيكي
     Color(0xFFFFFFFF), // أبيض
     Color(0xFFF5F5F0), // ورق كريمي
-  ];
-
-  static const List<String> referenceImages = [
-    'IMG_20261204_141835_912.jpg',
-    'IMG_20261204_141836_194.jpg',
-    'IMG_20261204_141836_299.jpg',
-    'IMG_20261204_141836_414.jpg',
-    'IMG_20261204_141850_150.jpg',
-    'IMG_20261204_141850_271.jpg',
-    'IMG_20261204_141850_311.jpg',
-    'IMG_20261204_141850_428.jpg',
-    'IMG_20261204_141850_471.jpg',
-    'IMG_20261204_141850_497.jpg',
-    'IMG_20261204_141850_739.jpg',
-    'IMG_20261204_141850_930.jpg',
-    'IMG_20261204_141850_956.jpg',
-    'IMG_20261204_141851_060.jpg',
-    'IMG_20261204_141855_628.jpg',
-    'IMG_20261204_141856_128.jpg',
-    'IMG_20261204_141856_186.jpg',
-    'IMG_20261204_141856_226.jpg',
-    'IMG_20261204_141856_245.jpg',
-    'IMG_20261204_141856_355.jpg',
   ];
 }

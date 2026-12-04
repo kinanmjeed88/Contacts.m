@@ -1,23 +1,29 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kutub_studio/core/constants.dart';
 import 'package:kutub_studio/engine/persistence/project_repository.dart';
 import 'package:kutub_studio/engine/templates/template_engine.dart';
 import 'package:kutub_studio/main.dart';
 import 'package:kutub_studio/presentation/screens/editor_screen.dart';
 import 'package:kutub_studio/presentation/widgets/document_preview.dart';
+import 'package:kutub_studio/presentation/widgets/text_formatting_toolbar.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Widget Tests — Home & Live Visual Editor', () {
-    testWidgets('renders Arabic RTL HomeScreen and opens Official Templates',
+    testWidgets(
+        'renders Arabic RTL HomeScreen without reference-image gallery',
         (tester) async {
       final tempDir = await tester.runAsync(
         () => Directory.systemTemp.createTemp('kutub_ui_'),
       );
 
       final repo = ProjectRepository(overrideRootDir: tempDir);
+      await tester.binding.setSurfaceSize(const Size(1280, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
       await tester.pumpWidget(KutubStudioApp(repository: repo));
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 150)),
@@ -26,11 +32,16 @@ void main() {
 
       expect(find.text('استوديو الكتب الرسمية'), findsOneWidget);
       expect(find.text('كتاب رسمي جديد'), findsOneWidget);
+      // Reference image gallery must be completely removed
+      expect(find.textContaining('الصور المرجعية'), findsNothing);
+      expect(find.textContaining('تصميم من صورة مرجعية'), findsNothing);
+      expect(find.text('النماذج الرسمية (19)'), findsOneWidget);
 
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
 
-    testWidgets('EditorScreen allows adding text and undo/redo',
+    testWidgets(
+        'Contextual TextFormattingToolbar appears ONLY when a text element is selected',
         (tester) async {
       final tempDir = await tester.runAsync(
         () => Directory.systemTemp.createTemp('kutub_ed_'),
@@ -58,19 +69,89 @@ void main() {
       );
       await tester.pump();
 
+      // Initially no text is selected => toolbar must be hidden
+      expect(find.byType(TextFormattingToolbar), findsNothing);
+
+      // Adding a text element selects it => toolbar must appear
       expect(find.text('إضافة نص'), findsOneWidget);
       await tester.tap(find.text('إضافة نص'));
       await tester.pump();
 
+      expect(find.byType(TextFormattingToolbar), findsOneWidget);
       expect(find.byTooltip('تراجع (Undo)'), findsOneWidget);
+
+      // Adding a line element selects a non-text element => toolbar must hide
+      await tester.tap(find.text('خط فاصل'));
+      await tester.pump();
+      expect(find.byType(TextFormattingToolbar), findsNothing);
+
+      await tester.runAsync(() => tempDir!.delete(recursive: true));
+    });
+
+    testWidgets(
+        'Mobile BottomSheet InspectorPanel is reactive and switches tabs immediately',
+        (tester) async {
+      final tempDir = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('kutub_mob_'),
+      );
+
+      final repo = ProjectRepository(overrideRootDir: tempDir);
+      final doc = TemplateEngine.instantiateTemplate(
+        TemplateEngine.builtInTemplates().first,
+      );
+
+      // Narrow mobile viewport
+      await tester.binding.setSurfaceSize(const Size(400, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: EditorScreen(
+              initialDocument: doc,
+              repository: repo,
+              enableAutoSave: false,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Open mobile inspector BottomSheet
+      await tester.tap(find.byTooltip('الخصائص والطبقات'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('الخصائص'), findsOneWidget);
+      expect(find.text('الطبقات'), findsOneWidget);
+
+      // Switch to Layers tab inside BottomSheet and verify immediate update
+      await tester.tap(find.text('الطبقات'));
+      await tester.pumpAndSettle();
+
+      // Layers panel lists elements from the template
+      expect(find.byIcon(Icons.visibility_outlined), findsWidgets);
+
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
   });
 
-  group('Unified Rendering & Preview Painter', () {
-    testWidgets('renders all 6 built-in Iraqi official templates via DocumentPagePainter',
+  group('Unified Rendering, 19 Official Templates & 6 Arabic Fonts', () {
+    test('registers all 6 official Arabic fonts', () {
+      expect(AppConstants.availableFonts.length, 6);
+      for (final font in AppConstants.availableFonts) {
+        expect(AppConstants.fontLabels.containsKey(font), isTrue);
+      }
+    });
+
+    testWidgets(
+        'renders all 19 built-in Iraqi official templates via DocumentPagePainter',
         (tester) async {
       final templates = TemplateEngine.builtInTemplates();
+      expect(templates.length, 19);
+      final ids = templates.map((t) => t.id).toSet();
+      expect(ids.length, 19);
+
       for (final tpl in templates) {
         await tester.pumpWidget(
           MaterialApp(

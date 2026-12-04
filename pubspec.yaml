@@ -29,34 +29,40 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/
-    - IMG_20261204_141835_912.jpg
-    - IMG_20261204_141836_194.jpg
-    - IMG_20261204_141836_299.jpg
-    - IMG_20261204_141836_414.jpg
-    - IMG_20261204_141850_150.jpg
-    - IMG_20261204_141850_271.jpg
-    - IMG_20261204_141850_311.jpg
-    - IMG_20261204_141850_428.jpg
-    - IMG_20261204_141850_471.jpg
-    - IMG_20261204_141850_497.jpg
-    - IMG_20261204_141850_739.jpg
-    - IMG_20261204_141850_930.jpg
-    - IMG_20261204_141850_956.jpg
-    - IMG_20261204_141851_060.jpg
-    - IMG_20261204_141855_628.jpg
-    - IMG_20261204_141856_128.jpg
-    - IMG_20261204_141856_186.jpg
-    - IMG_20261204_141856_226.jpg
-    - IMG_20261204_141856_245.jpg
-    - IMG_20261204_141856_355.jpg
   fonts:
+    - family: IBMPlexSansArabic
+      fonts:
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
+          weight: 700
+    - family: Amiri
+      fonts:
+        - asset: assets/fonts/Amiri-Regular.ttf
+        - asset: assets/fonts/Amiri-Bold.ttf
+          weight: 700
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo-Regular.ttf
+    - family: Tajawal
+      fonts:
+        - asset: assets/fonts/Tajawal-Regular.ttf
+        - asset: assets/fonts/Tajawal-Bold.ttf
+          weight: 700
+    - family: Almarai
+      fonts:
+        - asset: assets/fonts/Almarai-Regular.ttf
+        - asset: assets/fonts/Almarai-Bold.ttf
+          weight: 700
+    - family: NotoKufiArabic
+      fonts:
+        - asset: assets/fonts/NotoKufiArabic-Regular.ttf
     - family: ArabicSans
       fonts:
-        - asset: assets/fonts/ArabicSans-Regular.ttf
-        - asset: assets/fonts/ArabicSans-Bold.ttf
+        - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf
+        - asset: assets/fonts/IBMPlexSansArabic-Bold.ttf
           weight: 700
     - family: ArabicSerif
       fonts:
-        - asset: assets/fonts/ArabicSerif-Regular.ttf
-        - asset: assets/fonts/ArabicSerif-Bold.ttf
+        - asset: assets/fonts/Amiri-Regular.ttf
+        - asset: assets/fonts/Amiri-Bold.ttf
           weight: 700
