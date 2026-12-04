@@ -1,0 +1,11 @@
+@page { size: A4 portrait; margin: 0; }
+@media print {
+  html, body, .layout, .workspace, .canvas-area, .stage { width: auto !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }
+  .topbar, .rail, .work-head, .toolpanel, .inspector, .canvas-toolbar, .canvas-foot, .toast, dialog { display: none !important; }
+  .editor-grid { display: block !important; min-height: 0 !important; }
+  .stage { display: block !important; }
+  .paper { position: relative !important; width: var(--paper-print-width) !important; height: var(--paper-print-height) !important; margin: 0 auto !important; transform: none !important; box-shadow: none !important; break-after: page; }
+  .paper.grid-enabled:after { display: none !important; }
+  .doc-element.selected { outline: none !important; }
+  .handle { display: none !important; }
+}
