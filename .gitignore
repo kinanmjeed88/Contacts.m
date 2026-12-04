@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+*.local
+.DS_Store
+.venv/
+__pycache__/
+src/tests/golden/__diffs__/
+*.log

@@ -1,0 +1,834 @@
+{
+  "originals": [
+    {
+      "file": "IMG_20261204_141835_912.jpg",
+      "bytes": 35168,
+      "md5": "7bc564e0248c1bb37422243db797d1e2",
+      "sha256": "ad6aaf2d977ce65ce3d2998d23c11dac0dc42b292a38c2aa6ff304d67fd35296",
+      "phash256": "e27a1223c2be6c7894a9e18a61cc9d989d8de1c4c9d63e46bb31e67473343f23",
+      "exactDuplicateOf": null,
+      "width": 376,
+      "height": 531,
+      "aspectRatio": 0.7081,
+      "a4Deviation": 0.001,
+      "horizontalLinesY": [
+        0.0418,
+        0.2411,
+        0.9529
+      ],
+      "verticalLinesX": [
+        0.0678,
+        0.9309
+      ],
+      "headerSeparatorY": 0.2411,
+      "paperColorHex": "#ffffff",
+      "coloredPixelRatio": 0.0,
+      "isGrayscaleScan": true
+    },
+    {
+      "file": "IMG_20261204_141836_194.jpg",
+      "bytes": 52097,
+      "md5": "4a317fc922491c82e7078008e3fa31d3",
+      "sha256": "231417786c37d2e5f6e8e945bf0bcc16db0e7de95211f0f301bb4f06abf77315",
+      "phash256": "d62ae266363583563bf57bb919b9cd9148ab6d9959b99d91b105b4402f666246",
+      "exactDuplicateOf": null,
+      "width": 465,
+      "height": 659,
+      "aspectRatio": 0.7056,
+      "a4Deviation": 0.0015,
+      "horizontalLinesY": [
+        0.0,
+        0.0334,
+        0.2185,
+        0.9469,
+        0.9742
+      ],
+      "verticalLinesX": [
+        0.043,
+        0.9516
+      ],
+      "headerSeparatorY": 0.2185,
+      "paperColorHex": "#eaf8f5",
+      "coloredPixelRatio": 0.0314,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141836_299.jpg",
+      "bytes": 53019,
+      "md5": "6a5ef8177812beb4ce94dcf97790c8b0",
+      "sha256": "94b6269586426be00b2f49b1f0df0ca9b470ae9b41a3c01b94b32b9379c50799",
+      "phash256": "bf316733d233973b6ba15acec04cd8cc0ccccccc8ccccccc1cc4a5d8c4b737a3",
+      "exactDuplicateOf": null,
+      "width": 479,
+      "height": 640,
+      "aspectRatio": 0.7484,
+      "a4Deviation": 0.0414,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#f7edd5",
+      "coloredPixelRatio": 0.0323,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141836_414.jpg",
+      "bytes": 65905,
+      "md5": "00aa48bd47189d5e5fb58adc284e4c37",
+      "sha256": "32a4a9cd4c679af225d53ba7452407712c717be09f2728bb4a3a87f8756641cf",
+      "phash256": "b22f4ee71667460a91aeb11acd9a29b899ba91dac36e36c566e42645e650a63f",
+      "exactDuplicateOf": null,
+      "width": 495,
+      "height": 619,
+      "aspectRatio": 0.7997,
+      "a4Deviation": 0.0926,
+      "horizontalLinesY": [
+        0.0299,
+        0.2237
+      ],
+      "verticalLinesX": [
+        0.0535,
+        0.9364
+      ],
+      "headerSeparatorY": 0.2237,
+      "paperColorHex": "#ffffff",
+      "coloredPixelRatio": 0.0027,
+      "isGrayscaleScan": true
+    },
+    {
+      "file": "IMG_20261204_141850_150.jpg",
+      "bytes": 47081,
+      "md5": "c7a259219dcde78a240176c8c7b021d1",
+      "sha256": "87ecbde039119b6c06ef6fe6386931657917a19648f5923cab7e42d6aa2be94c",
+      "phash256": "e6ee2646964667263f649d6ec87cd8f9d89d489859999999859d258935899d83",
+      "exactDuplicateOf": null,
+      "width": 464,
+      "height": 661,
+      "aspectRatio": 0.702,
+      "a4Deviation": 0.0051,
+      "horizontalLinesY": [
+        0.0295,
+        0.3011,
+        0.3631,
+        0.3994,
+        0.4312,
+        0.646
+      ],
+      "verticalLinesX": [
+        0.0722,
+        0.9343
+      ],
+      "headerSeparatorY": 0.3011,
+      "paperColorHex": "#ffffff",
+      "coloredPixelRatio": 0.001,
+      "isGrayscaleScan": true
+    },
+    {
+      "file": "IMG_20261204_141850_271.jpg",
+      "bytes": 41316,
+      "md5": "2b06c31a490cac9dd0e1d898a186fbf1",
+      "sha256": "623c15482e336c479b4efb8ccb3b3f20752a1312ed53b84f56c5eb303fc74d20",
+      "phash256": "eb953739950869408cf41cc5cce4cc4194e764e51b7f33b6f331e332332b2ec6",
+      "exactDuplicateOf": null,
+      "width": 381,
+      "height": 524,
+      "aspectRatio": 0.7271,
+      "a4Deviation": 0.02,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#ffffff",
+      "coloredPixelRatio": 0.0,
+      "isGrayscaleScan": true
+    },
+    {
+      "file": "IMG_20261204_141850_311.jpg",
+      "bytes": 52628,
+      "md5": "a21f888329670db2aa19fc4102572d87",
+      "sha256": "763b4a5682a615801dca5262f82db13d89cfeba1b26d3aa78b668019546187b3",
+      "phash256": "93a0e95d7c4c173d5fc14bde7455de6bd70079994046d003603bd7daf00035ef",
+      "exactDuplicateOf": null,
+      "width": 457,
+      "height": 671,
+      "aspectRatio": 0.6811,
+      "a4Deviation": 0.026,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#d5d7d4",
+      "coloredPixelRatio": 0.0119,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141850_428.jpg",
+      "bytes": 34205,
+      "md5": "95d649b23707eec959f1b773264b9ed2",
+      "sha256": "8e8e1e14403446df3b05c3354c4d9b25232a12e767c60d5f7ba514b0982405e0",
+      "phash256": "a260d244c40076642120bfb99991cd9ba19bb99b8d99fb9f8d9df6efd264624c",
+      "exactDuplicateOf": null,
+      "width": 462,
+      "height": 664,
+      "aspectRatio": 0.6958,
+      "a4Deviation": 0.0113,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#e4ecf5",
+      "coloredPixelRatio": 0.0042,
+      "isGrayscaleScan": true
+    },
+    {
+      "file": "IMG_20261204_141850_471.jpg",
+      "bytes": 56385,
+      "md5": "6d98e867f5aa020f74732f35c3ea8c8e",
+      "sha256": "b224df2c35ca33c8f67ef8409c646e1a011d1af3a38596424a53e6bce87a945d",
+      "phash256": "a60062b706f46f2b4b1fb590b1db9d1aa9de9d8c50cff225967562672e2862cc",
+      "exactDuplicateOf": null,
+      "width": 447,
+      "height": 686,
+      "aspectRatio": 0.6516,
+      "a4Deviation": 0.0555,
+      "horizontalLinesY": [
+        0.207,
+        0.9614
+      ],
+      "verticalLinesX": [
+        0.0078,
+        0.9631
+      ],
+      "headerSeparatorY": 0.207,
+      "paperColorHex": "#e0dada",
+      "coloredPixelRatio": 0.0016,
+      "isGrayscaleScan": true
+    },
+    {
+      "file": "IMG_20261204_141850_497.jpg",
+      "bytes": 27634,
+      "md5": "da44e17cc8677eca5d847418bca6f021",
+      "sha256": "e47f1fbf36a84ade5b6cf3934b3ac0c7da823d8f6a3fd2204087dc12ca8b0350",
+      "phash256": "fe67f6760666c66623e663eaa9993c199d19dd59199bc99989d9e0c0e1583421",
+      "exactDuplicateOf": null,
+      "width": 369,
+      "height": 542,
+      "aspectRatio": 0.6808,
+      "a4Deviation": 0.0263,
+      "horizontalLinesY": [],
+      "verticalLinesX": [
+        0.9973
+      ],
+      "headerSeparatorY": null,
+      "paperColorHex": "#97b8e6",
+      "coloredPixelRatio": 0.997,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141850_739.jpg",
+      "bytes": 26313,
+      "md5": "4b7e45c8cb916accaad7068e435ce61b",
+      "sha256": "10d773670295c4ac2b33370e225658518b7dd5cb41261f42dd42291c66115f38",
+      "phash256": "d55555555555d55460009822a228d1dc1dc54ddd3ccdcc9bacbb36b33723bb57",
+      "exactDuplicateOf": null,
+      "width": 383,
+      "height": 522,
+      "aspectRatio": 0.7337,
+      "a4Deviation": 0.0266,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#b5c2d6",
+      "coloredPixelRatio": 0.0291,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141850_930.jpg",
+      "bytes": 13335,
+      "md5": "60627d899e425ded5598ced5d86282fb",
+      "sha256": "b357c522fa9430275d1cd06a1ef3d4efeb5230df9f20cd78b15d9d15b72d7ce1",
+      "phash256": "ea00b2009200620046204e17c1dddd9bc9db49d9d9cbc9ffd9df7dbe67d46656",
+      "exactDuplicateOf": null,
+      "width": 186,
+      "height": 271,
+      "aspectRatio": 0.6863,
+      "a4Deviation": 0.0207,
+      "horizontalLinesY": [
+        0.0018,
+        0.9299
+      ],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#e6e0dc",
+      "coloredPixelRatio": 0.0326,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141850_956.jpg",
+      "bytes": 50406,
+      "md5": "e3b8a35f466ae6a301181bf5a37f3f99",
+      "sha256": "697d33bcf2f7a97cb8d6de00c6385f75683d5df24f92c82cad5cde5b20ae376b",
+      "phash256": "c3ffa17f40ef88ff49ef13ff38f5b3ea32f47068339452e0bc404aa0a44066a0",
+      "exactDuplicateOf": null,
+      "width": 464,
+      "height": 660,
+      "aspectRatio": 0.703,
+      "a4Deviation": 0.004,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#c1c1c3",
+      "coloredPixelRatio": 0.0736,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141851_060.jpg",
+      "bytes": 29282,
+      "md5": "40d56232c0466735cf950a241ef9f43e",
+      "sha256": "aee332617f85038e30c431edee9403d5f383abba85784a0794263b182ddc2532",
+      "phash256": "e2226676daf432373bccc01fbd00c08fbd8dd99ad988d11f9190a5ce662d3e65",
+      "exactDuplicateOf": null,
+      "width": 374,
+      "height": 534,
+      "aspectRatio": 0.7004,
+      "a4Deviation": 0.0067,
+      "horizontalLinesY": [
+        0.1751
+      ],
+      "verticalLinesX": [],
+      "headerSeparatorY": 0.1751,
+      "paperColorHex": "#c0caed",
+      "coloredPixelRatio": 0.0469,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141855_628.jpg",
+      "bytes": 55017,
+      "md5": "9b75a38a5058b48377034cc1efff6c37",
+      "sha256": "87f1bf3eac947d90bc073868c69d1ef9adb7c52bfa266e2cab86c4b6ecd5b668",
+      "phash256": "aa4017e8567fdbcd267a3b801cfbe90094ff9d86c51fc187601fc1276073a527",
+      "exactDuplicateOf": null,
+      "width": 466,
+      "height": 658,
+      "aspectRatio": 0.7082,
+      "a4Deviation": 0.0011,
+      "horizontalLinesY": [
+        0.0,
+        0.171,
+        0.9552
+      ],
+      "verticalLinesX": [
+        0.0
+      ],
+      "headerSeparatorY": 0.171,
+      "paperColorHex": "#ffffff",
+      "coloredPixelRatio": 0.0062,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141856_128.jpg",
+      "bytes": 50243,
+      "md5": "9a770de4d2eda7aa523dc05c8ca4a9ee",
+      "sha256": "d258861a7984a2dd56979cac0665c99b4eb6be0a35217728b251cb69dcfcaac4",
+      "phash256": "c03f3256da756aaa3e894de8b5c9cd082d889ded2fa836126a36867662749fb2",
+      "exactDuplicateOf": null,
+      "width": 465,
+      "height": 659,
+      "aspectRatio": 0.7056,
+      "a4Deviation": 0.0015,
+      "horizontalLinesY": [
+        0.0321,
+        0.2079,
+        0.5448,
+        0.5706,
+        0.5964,
+        0.6214,
+        0.6472,
+        0.6722,
+        0.698,
+        0.7231,
+        0.9648,
+        0.9985
+      ],
+      "verticalLinesX": [
+        0.0455,
+        0.9523
+      ],
+      "headerSeparatorY": 0.2079,
+      "paperColorHex": "#ffffff",
+      "coloredPixelRatio": 0.0435,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141856_186.jpg",
+      "bytes": 63118,
+      "md5": "bbae6c623f4b28432dbcb6ad6cce0d43",
+      "sha256": "43f3171fa1295ddbf8b2d6e058b0d81f799c0d6acb251b1a0a2b7c0dc76ab635",
+      "phash256": "e10033734b7b17206bedcd089c8ee1cf9c8de48c489c5c8f61af43b767236277",
+      "exactDuplicateOf": null,
+      "width": 460,
+      "height": 666,
+      "aspectRatio": 0.6907,
+      "a4Deviation": 0.0164,
+      "horizontalLinesY": [
+        0.0,
+        0.0248,
+        0.1809,
+        0.9309,
+        0.9742
+      ],
+      "verticalLinesX": [
+        0.0207,
+        0.962,
+        0.9978
+      ],
+      "headerSeparatorY": 0.1809,
+      "paperColorHex": "#fefefe",
+      "coloredPixelRatio": 0.009,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141856_226.jpg",
+      "bytes": 50271,
+      "md5": "24e94d78bb0e7cc40b214f9524f058b2",
+      "sha256": "03b0e733d8dd29c0ae78d4b92e7e9fa7e75540eb757029eee44e1c45f911fea1",
+      "phash256": "e5553a2a677b96749efd68881990cd9cd9df8c989883c0d284b67fe767666200",
+      "exactDuplicateOf": null,
+      "width": 449,
+      "height": 683,
+      "aspectRatio": 0.6574,
+      "a4Deviation": 0.0497,
+      "horizontalLinesY": [
+        0.0139,
+        0.2013,
+        0.3184
+      ],
+      "verticalLinesX": [
+        0.0178,
+        0.9866
+      ],
+      "headerSeparatorY": 0.2013,
+      "paperColorHex": "#fbf8f5",
+      "coloredPixelRatio": 0.0078,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141856_245.jpg",
+      "bytes": 108069,
+      "md5": "2ba35a3cc176c9b66449b7517ab2c135",
+      "sha256": "62f3751dff7f69fb4f0baa80fe9fe4a78c70e0a07ce140285b2eb1d19e165ac5",
+      "phash256": "e5553aaa677b96709efd68881990cd9cd9df8c989883c0d284b67fe767666200",
+      "exactDuplicateOf": null,
+      "width": 736,
+      "height": 1120,
+      "aspectRatio": 0.6571,
+      "a4Deviation": 0.0499,
+      "horizontalLinesY": [
+        0.0144,
+        0.2018,
+        0.3183
+      ],
+      "verticalLinesX": [
+        0.9878
+      ],
+      "headerSeparatorY": 0.2018,
+      "paperColorHex": "#faf8f5",
+      "coloredPixelRatio": 0.0113,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141856_355.jpg",
+      "bytes": 37889,
+      "md5": "68735442b4a1b2f2e4b154c9e707bbaa",
+      "sha256": "0c7a1044009acdcba4a6649bb40a0ea7c084e95c1aaadb653f2346e66d33351d",
+      "phash256": "fa726a668666742995a9e5899d999d99e199599a1bd2c3d2c27636666666a624",
+      "exactDuplicateOf": null,
+      "width": 379,
+      "height": 527,
+      "aspectRatio": 0.7192,
+      "a4Deviation": 0.0121,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#fefefe",
+      "coloredPixelRatio": 0.0003,
+      "isGrayscaleScan": true
+    }
+  ],
+  "duplicates": [
+    {
+      "file": "IMG_20261204_141836_484.jpg",
+      "bytes": 52097,
+      "md5": "4a317fc922491c82e7078008e3fa31d3",
+      "sha256": "231417786c37d2e5f6e8e945bf0bcc16db0e7de95211f0f301bb4f06abf77315",
+      "phash256": "d62ae266363583563bf57bb919b9cd9148ab6d9959b99d91b105b4402f666246",
+      "exactDuplicateOf": "IMG_20261204_141836_194.jpg",
+      "width": 465,
+      "height": 659,
+      "aspectRatio": 0.7056,
+      "a4Deviation": 0.0015,
+      "horizontalLinesY": [
+        0.0,
+        0.0334,
+        0.2185,
+        0.9469,
+        0.9742
+      ],
+      "verticalLinesX": [
+        0.043,
+        0.9516
+      ],
+      "headerSeparatorY": 0.2185,
+      "paperColorHex": "#eaf8f5",
+      "coloredPixelRatio": 0.0314,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141836_656.jpg",
+      "bytes": 53019,
+      "md5": "6a5ef8177812beb4ce94dcf97790c8b0",
+      "sha256": "94b6269586426be00b2f49b1f0df0ca9b470ae9b41a3c01b94b32b9379c50799",
+      "phash256": "bf316733d233973b6ba15acec04cd8cc0ccccccc8ccccccc1cc4a5d8c4b737a3",
+      "exactDuplicateOf": "IMG_20261204_141836_299.jpg",
+      "width": 479,
+      "height": 640,
+      "aspectRatio": 0.7484,
+      "a4Deviation": 0.0414,
+      "horizontalLinesY": [],
+      "verticalLinesX": [],
+      "headerSeparatorY": null,
+      "paperColorHex": "#f7edd5",
+      "coloredPixelRatio": 0.0323,
+      "isGrayscaleScan": false
+    },
+    {
+      "file": "IMG_20261204_141856_380.jpg",
+      "bytes": 108069,
+      "md5": "2ba35a3cc176c9b66449b7517ab2c135",
+      "sha256": "62f3751dff7f69fb4f0baa80fe9fe4a78c70e0a07ce140285b2eb1d19e165ac5",
+      "phash256": "e5553aaa677b96709efd68881990cd9cd9df8c989883c0d284b67fe767666200",
+      "exactDuplicateOf": "IMG_20261204_141856_245.jpg",
+      "width": 736,
+      "height": 1120,
+      "aspectRatio": 0.6571,
+      "a4Deviation": 0.0499,
+      "horizontalLinesY": [
+        0.0144,
+        0.2018,
+        0.3183
+      ],
+      "verticalLinesX": [
+        0.9878
+      ],
+      "headerSeparatorY": 0.2018,
+      "paperColorHex": "#faf8f5",
+      "coloredPixelRatio": 0.0113,
+      "isGrayscaleScan": false
+    }
+  ],
+  "similarPairs": [
+    {
+      "a": "IMG_20261204_141856_226.jpg",
+      "b": "IMG_20261204_141856_245.jpg",
+      "phash256Distance": 2
+    }
+  ],
+  "assets": [
+    {
+      "id": "iraq-eagle-color",
+      "label": "شعار جمهورية العراق (ملون)",
+      "category": "logo",
+      "url": "assets/logos/iraq-eagle-color.png",
+      "widthPx": 65,
+      "heightPx": 60,
+      "sourceFile": "IMG_20261204_141856_186.jpg",
+      "sourceBoxNormalized": [
+        0.43,
+        0.048,
+        0.572,
+        0.138
+      ]
+    },
+    {
+      "id": "iraq-eagle-color-school",
+      "label": "شعار الجمهورية (تربية - ملون)",
+      "category": "logo",
+      "url": "assets/logos/iraq-eagle-color-school.png",
+      "widthPx": 53,
+      "heightPx": 53,
+      "sourceFile": "IMG_20261204_141856_128.jpg",
+      "sourceBoxNormalized": [
+        0.44,
+        0.1,
+        0.555,
+        0.18
+      ]
+    },
+    {
+      "id": "iraq-eagle-bw",
+      "label": "شعار جمهورية العراق (أحادي عالي الدقة)",
+      "category": "logo",
+      "url": "assets/logos/iraq-eagle-bw.png",
+      "widthPx": 93,
+      "heightPx": 114,
+      "sourceFile": "IMG_20261204_141856_245.jpg",
+      "sourceBoxNormalized": [
+        0.437,
+        0.072,
+        0.564,
+        0.174
+      ]
+    },
+    {
+      "id": "parliament-logo",
+      "label": "شعار مجلس النواب العراقي",
+      "category": "logo",
+      "url": "assets/logos/parliament-logo.png",
+      "widthPx": 97,
+      "heightPx": 85,
+      "sourceFile": "IMG_20261204_141836_194.jpg",
+      "sourceBoxNormalized": [
+        0.395,
+        0.042,
+        0.605,
+        0.172
+      ]
+    },
+    {
+      "id": "siic-logo",
+      "label": "شعار المجلس الإسلامي العراقي الأعلى",
+      "category": "logo",
+      "url": "assets/logos/siic-logo.png",
+      "widthPx": 77,
+      "heightPx": 77,
+      "sourceFile": "IMG_20261204_141836_299.jpg",
+      "sourceBoxNormalized": [
+        0.395,
+        0.048,
+        0.555,
+        0.168
+      ]
+    },
+    {
+      "id": "maysan-gov-logo",
+      "label": "شعار محافظة ميسان (ملون)",
+      "category": "logo",
+      "url": "assets/logos/maysan-gov-logo.png",
+      "widthPx": 52,
+      "heightPx": 73,
+      "sourceFile": "IMG_20261204_141851_060.jpg",
+      "sourceBoxNormalized": [
+        0.425,
+        0.032,
+        0.565,
+        0.168
+      ]
+    },
+    {
+      "id": "maysan-hr-logo",
+      "label": "شعار ديوان محافظة ميسان (موارد بشرية)",
+      "category": "logo",
+      "url": "assets/logos/maysan-hr-logo.png",
+      "widthPx": 40,
+      "heightPx": 49,
+      "sourceFile": "IMG_20261204_141850_271.jpg",
+      "sourceBoxNormalized": [
+        0.395,
+        0.092,
+        0.498,
+        0.186
+      ]
+    },
+    {
+      "id": "basra-gov-gold",
+      "label": "شعار محافظة البصرة (ذهبي)",
+      "category": "logo",
+      "url": "assets/logos/basra-gov-gold.png",
+      "widthPx": 64,
+      "heightPx": 52,
+      "sourceFile": "IMG_20261204_141850_311.jpg",
+      "sourceBoxNormalized": [
+        0.415,
+        0.035,
+        0.555,
+        0.112
+      ]
+    },
+    {
+      "id": "basra-gov-bw",
+      "label": "شعار محافظة البصرة (مكتب المحافظ)",
+      "category": "logo",
+      "url": "assets/logos/basra-gov-bw.png",
+      "widthPx": 93,
+      "heightPx": 72,
+      "sourceFile": "IMG_20261204_141855_628.jpg",
+      "sourceBoxNormalized": [
+        0.395,
+        0.032,
+        0.595,
+        0.142
+      ]
+    },
+    {
+      "id": "anbar-edu-logo",
+      "label": "شعار تربية الأنبار",
+      "category": "logo",
+      "url": "assets/logos/anbar-edu-logo.png",
+      "widthPx": 68,
+      "heightPx": 63,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.14,
+        0.038,
+        0.286,
+        0.134
+      ]
+    },
+    {
+      "id": "moe-round-seal",
+      "label": "شعار وزارة التربية الدائري",
+      "category": "logo",
+      "url": "assets/logos/moe-round-seal.png",
+      "widthPx": 43,
+      "heightPx": 37,
+      "sourceFile": "IMG_20261204_141856_128.jpg",
+      "sourceBoxNormalized": [
+        0.778,
+        0.115,
+        0.872,
+        0.172
+      ]
+    },
+    {
+      "id": "pmo-oval-stamp",
+      "label": "ختم مكتب رئيس مجلس الوزراء (مرجعي)",
+      "category": "stamp",
+      "url": "assets/stamps/pmo-oval-stamp.png",
+      "widthPx": 134,
+      "heightPx": 60,
+      "sourceFile": "IMG_20261204_141850_428.jpg",
+      "sourceBoxNormalized": [
+        0.165,
+        0.46,
+        0.455,
+        0.55
+      ]
+    },
+    {
+      "id": "siic-red-stamp",
+      "label": "ختم دائري أحمر (مرجعي)",
+      "category": "stamp",
+      "url": "assets/stamps/siic-red-stamp.png",
+      "widthPx": 93,
+      "heightPx": 80,
+      "sourceFile": "IMG_20261204_141836_299.jpg",
+      "sourceBoxNormalized": [
+        0.085,
+        0.565,
+        0.28,
+        0.69
+      ]
+    },
+    {
+      "id": "maysan-round-stamp",
+      "label": "ختم محافظة ميسان الدائري (مرجعي)",
+      "category": "stamp",
+      "url": "assets/stamps/maysan-round-stamp.png",
+      "widthPx": 62,
+      "heightPx": 53,
+      "sourceFile": "IMG_20261204_141851_060.jpg",
+      "sourceBoxNormalized": [
+        0.465,
+        0.655,
+        0.63,
+        0.755
+      ]
+    },
+    {
+      "id": "anbar-corner-tl",
+      "label": "الزاوية العلوية اليسرى (تربية الأنبار)",
+      "category": "pattern",
+      "url": "assets/patterns/anbar-corner-tl.png",
+      "widthPx": 63,
+      "heightPx": 40,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.0,
+        0.0,
+        0.136,
+        0.06
+      ]
+    },
+    {
+      "id": "anbar-corner-tr",
+      "label": "الزاوية العلوية اليسرى (تربية الأنبار) (معكوسة)",
+      "category": "pattern",
+      "url": "assets/patterns/anbar-corner-tr.png",
+      "widthPx": 63,
+      "heightPx": 40,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.0,
+        0.0,
+        0.136,
+        0.06
+      ]
+    },
+    {
+      "id": "anbar-top-pattern",
+      "label": "الشريط الزخرفي العلوي الأيمن (تربية الأنبار)",
+      "category": "pattern",
+      "url": "assets/patterns/anbar-top-pattern.png",
+      "widthPx": 327,
+      "heightPx": 25,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.295,
+        0.0,
+        1.0,
+        0.038
+      ]
+    },
+    {
+      "id": "anbar-top-pattern-left",
+      "label": "الشريط الزخرفي العلوي الأيمن (تربية الأنبار) (معكوسة)",
+      "category": "pattern",
+      "url": "assets/patterns/anbar-top-pattern-left.png",
+      "widthPx": 327,
+      "heightPx": 25,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.295,
+        0.0,
+        1.0,
+        0.038
+      ]
+    },
+    {
+      "id": "anbar-corner-br",
+      "label": "الزاوية السفلية اليمنى (تربية الأنبار)",
+      "category": "pattern",
+      "url": "assets/patterns/anbar-corner-br.png",
+      "widthPx": 77,
+      "heightPx": 69,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.835,
+        0.895,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "anbar-corner-bl",
+      "label": "الزاوية السفلية اليمنى (تربية الأنبار) (معكوسة)",
+      "category": "pattern",
+      "url": "assets/patterns/anbar-corner-bl.png",
+      "widthPx": 77,
+      "heightPx": 69,
+      "sourceFile": "IMG_20261204_141850_956.jpg",
+      "sourceBoxNormalized": [
+        0.835,
+        0.895,
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}
