@@ -66,8 +66,16 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content build-win.log -Tail 40
           if ($code -ne 0) {
-            $lines = @("## Windows build failed (exit $code) - last 150 log lines", "", '```text') + (Get-Content build-win.log -Tail 150) + @('```')
+            $tail = @(Get-Content build-win.log -Tail 150)
+            $lines = @("## Windows build failed (exit $code) - last 150 log lines", "", '```text') + $tail + @('```')
             [System.IO.File]::WriteAllLines($env:GITHUB_STEP_SUMMARY, $lines, [System.Text.UTF8Encoding]::new($false))
+            # Also surface the last 36 lines as official error annotations (visible on commit & API).
+            $recent = @($tail | Select-Object -Last 36)
+            for ($i = 0; $i -lt $recent.Count; $i += 12) {
+              $chunk = ($recent[$i..([Math]::Min($i + 11, $recent.Count - 1))] -join "`n")
+              $escaped = $chunk.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              Write-Output "::error::Win build log [$i..]: $escaped"
+            }
             exit $code
           }
 
