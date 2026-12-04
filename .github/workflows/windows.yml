@@ -1,0 +1,78 @@
+name: Build — Windows (NSIS Installer & Portable)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'desktop/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig.json'
+      - 'tsup.config.ts'
+      - 'vite.config.ts'
+      - 'electron-builder.yml'
+      - 'tools/generate_icons.mjs'
+      - 'tools/clean.mjs'
+      - '.github/workflows/windows.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      # Optional Authenticode signing: set WIN_CSC_LINK (base64 .p12 or URL) + WIN_CSC_KEY_PASSWORD in repo secrets.
+      # When unset, electron-builder produces unsigned installer/portable builds normally.
+      WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+      WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+      CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.WIN_CSC_LINK != '' && 'true' || 'false' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify (typecheck + lint + tests)
+        run: npm run verify
+
+      - name: Build Windows NSIS installer + portable (Electron Fuses hardened)
+        run: npm run desktop:build:win
+
+      - name: Stage artifacts & compute SHA-256 checksums
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $out = "artifacts-windows"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          Copy-Item "release/*.exe" $out
+          Get-ChildItem "release/*.blockmap" -ErrorAction SilentlyContinue | Copy-Item -Destination $out
+          $hashes = Get-ChildItem "$out/*.exe" | Sort-Object Name | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
+          }
+          $hashes | Set-Content -Encoding utf8 "$out/SHA256SUMS.txt"
+          Get-ChildItem $out | Format-Table Name, Length
+          if (-not (Test-Path "$out/Rasmi-$version-x64-nsis.exe")) { throw "Missing NSIS installer exe" }
+          if (-not (Test-Path "$out/Rasmi-$version-portable-x64.exe")) { throw "Missing portable exe" }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rasmi-windows-x64
+          path: artifacts-windows/
+          if-no-files-found: error
+          retention-days: 30

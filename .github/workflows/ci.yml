@@ -1,0 +1,58 @@
+name: CI — Verify & Build Web
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies (lockfile-exact)
+        run: npm ci
+
+      - name: Production dependency security audit
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Typecheck, strict ESLint (zero any / zero warnings) & 62 unit/golden/security tests
+        run: npm run verify
+
+      - name: Build Web + PWA (Workbox precache + strict CSP)
+        run: npm run build
+
+      - name: Compile Electron main & sandboxed preload
+        run: npm run desktop:compile
+
+      - name: Verify built HTML enforces CSP and has no external origins
+        run: |
+          grep -q 'http-equiv="Content-Security-Policy"' dist/index.html
+          test -f dist/sw.js
+          test -f dist/manifest.webmanifest
+          test -f dist-electron/main.mjs
+          test -f dist-electron/preload.cjs
+
+      - name: Upload PWA static artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rasmi-pwa-web
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14

@@ -55,7 +55,12 @@ function placeCaretAtEnd(root: HTMLElement) {
  * Arabic IME, bidi caret movement, selection highlight and plain-text clipboard handling with
  * CSS metrics matched to `textLayout.ts` (half-leading baseline, padding, letter-spacing, scale).
  */
-export function InlineTextEditor({ element: el, pageId, pxPerMm, layout }: Props) {
+/** Remounts per element id so DOM caret/IME state always starts fresh for the newly edited element. */
+export function InlineTextEditor(props: Props) {
+  return <InlineTextSurface key={props.element.id} {...props} />;
+}
+
+function InlineTextSurface({ element: el, pageId, pxPerMm, layout }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const lastEmittedRef = useRef<string | null>(null);
   const scale = layout?.scale ?? 1;
@@ -69,17 +74,18 @@ export function InlineTextEditor({ element: el, pageId, pxPerMm, layout }: Props
   const paraSpacingPx = ptToMm(el.paragraphSpacingPt) * scale * pxPerMm;
   const dir = resolveDirection(el.direction, plainText);
 
-  // Focus once when the editing target mounts / changes
+  const initialPlainTextRef = useRef(plainText);
+
+  // Initialize DOM + focus once per mounted editing surface (remounted via key={element.id})
   useLayoutEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    root.textContent = plainText;
-    lastEmittedRef.current = plainText;
+    const initial = initialPlainTextRef.current;
+    root.textContent = initial;
+    lastEmittedRef.current = initial;
     root.focus({ preventScroll: true });
     placeCaretAtEnd(root);
-    // Only re-initialize when switching to a different element
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [el.id]);
+  }, []);
 
   // Sync external model changes (undo, inspector list/style ops) without clobbering active typing
   useEffect(() => {

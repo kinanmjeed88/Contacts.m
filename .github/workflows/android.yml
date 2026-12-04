@@ -1,0 +1,123 @@
+name: Build — Android (APK & AAB)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'android/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'capacitor.config.ts'
+      - 'tsconfig.json'
+      - 'vite.config.ts'
+      - 'tools/generate_icons.mjs'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Setup JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup official Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify (typecheck + lint + tests)
+        run: npm run verify
+
+      - name: Build web bundle (--mode capacitor) & sync native project
+        run: npm run android:sync
+
+      - name: Check whether release signing secrets are configured
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/rasmi-release.jks"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Release signing secrets not set; producing installable debug APK + unsigned release AAB."
+          fi
+
+      - name: Build installable debug APK
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Build signed release APK + AAB
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: android
+        env:
+          RASMI_KEYSTORE_FILE: ${{ runner.temp }}/rasmi-release.jks
+          RASMI_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RASMI_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          RASMI_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          RASMI_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Build unsigned release AAB (ready for external jarsigner / Play upload key)
+        if: steps.signing.outputs.enabled == 'false'
+        working-directory: android
+        env:
+          RASMI_VERSION_CODE: ${{ github.run_number }}
+        run: ./gradlew --no-daemon bundleRelease
+
+      - name: Stage artifacts & compute SHA-256 checksums
+        env:
+          SIGNED: ${{ steps.signing.outputs.enabled }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          out="artifacts-android"
+          mkdir -p "$out"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$out/Rasmi-${version}-debug.apk"
+          if [ "$SIGNED" = "true" ]; then
+            cp android/app/build/outputs/apk/release/app-release.apk "$out/Rasmi-${version}-release.apk"
+            cp android/app/build/outputs/bundle/release/app-release.aab "$out/Rasmi-${version}-release.aab"
+          else
+            cp android/app/build/outputs/bundle/release/app-release.aab "$out/Rasmi-${version}-unsigned.aab"
+          fi
+          (cd "$out" && sha256sum *.apk *.aab > SHA256SUMS.txt)
+          rm -f "$RUNNER_TEMP/rasmi-release.jks"
+          ls -lh "$out"
+
+      - name: Upload Android artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rasmi-android
+          path: artifacts-android/
+          if-no-files-found: error
+          retention-days: 30

@@ -5,11 +5,16 @@ import type { DocumentProject, TemplateDefinition } from './core/types';
 import { EditorScreen } from './ui/editor/EditorScreen';
 import { HomeScreen } from './ui/home/HomeScreen';
 import { IconCheck, IconClose, IconWarning } from './ui/components/Icons';
+import { saveProjectImmediately } from './state/editorStore';
+import { initNativeHost } from './platform/nativeHost';
+import { initPwa } from './platform/pwa';
+import { getDesktopBridge } from './platform/host';
 
 export default function App() {
   const project = useEditorStore((s) => s.project);
   const theme = useEditorStore((s) => s.settings.theme);
   const toast = useEditorStore((s) => s.toast);
+  const [applyPwaUpdate, setApplyPwaUpdate] = useState<(() => Promise<void>) | null>(null);
   const [ready, setReady] = useState(false);
   const [projects, setProjects] = useState<DocumentProject[]>([]);
   const [userTemplates, setUserTemplates] = useState<TemplateDefinition[]>([]);
@@ -66,6 +71,28 @@ export default function App() {
     if (!project && ready) void refreshHomeData();
   }, [project, ready, refreshHomeData]);
 
+  // Native desktop menu / file-association / graceful-close bridge (once app storage is ready)
+  useEffect(() => {
+    if (!ready) return;
+    return initNativeHost(() => {
+      void saveProjectImmediately('checkpoint').finally(() => window.location.reload());
+    });
+  }, [ready]);
+
+  // Offline PWA registration on web builds only (never inside Electron / Android local bundles)
+  useEffect(() => {
+    if (!ready) return;
+    initPwa({
+      onOfflineReady: () => useEditorStore.getState().showToast('التطبيق جاهز للعمل دون اتصال ويمكن تثبيته على الجهاز', 'success'),
+      onNeedRefresh: (applyUpdate) => setApplyPwaUpdate(() => applyUpdate),
+    });
+  }, [ready]);
+
+  const handleApplyPwaUpdate = () => {
+    if (!applyPwaUpdate) return;
+    void saveProjectImmediately('checkpoint').finally(() => void applyPwaUpdate());
+  };
+
   return (
     <>
       {!ready ? (
@@ -90,6 +117,20 @@ export default function App() {
           <span>{toast.message}</span>
         </div>
       )}
+
+      {applyPwaUpdate && (
+        <div className="pwa-update-bar" role="status">
+          <span>يتوفر إصدار جديد من رَسمي</span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleApplyPwaUpdate}>
+            تحديث الآن
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setApplyPwaUpdate(null)}>
+            لاحقاً
+          </button>
+        </div>
+      )}
+
+      {getDesktopBridge() && <span className="sr-only" data-host="electron" />}
     </>
   );
 }

@@ -9,12 +9,21 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src --ext .ts,.tsx --max-warnings 0",
+    "lint": "eslint src desktop *.ts *.js --max-warnings 0",
     "test": "vitest run",
+    "verify": "npm run typecheck && npm run lint && npm test",
     "test:update-golden": "UPDATE_GOLDEN=1 vitest run src/tests/golden.test.ts",
-    "analyze:templates": "python3 tools/extract_assets.py"
+    "analyze:templates": "python3 tools/extract_assets.py",
+    "icons": "node tools/generate_icons.mjs",
+    "desktop:compile": "node tools/clean.mjs dist-electron && tsup",
+    "desktop:start": "npm run build && npm run icons && npm run desktop:compile && electron .",
+    "desktop:build:win": "npm run build && npm run icons && npm run desktop:compile && electron-builder --win --config electron-builder.yml",
+    "android:sync": "tsc --noEmit && vite build --mode capacitor && npm run icons && cap sync android",
+    "android:open": "npm run android:sync && cap open android"
   },
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3",
     "@fontsource/amiri": "^5.2.5",
     "@fontsource/cairo": "^5.2.5",
     "@fontsource/lateef": "^5.2.5",
@@ -22,12 +31,13 @@
     "@fontsource/noto-naskh-arabic": "^5.2.5",
     "@fontsource/noto-serif": "^5.3.0",
     "@fontsource/tajawal": "^5.2.5",
-    "jspdf": "^3.0.1",
+    "jspdf": "^4.2.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
     "@eslint/js": "^9.22.0",
     "@napi-rs/canvas": "^0.1.68",
     "@types/node": "^22.13.10",
@@ -35,15 +45,24 @@
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",
-    "@vitejs/plugin-react": "^4.3.4",
+    "@vitejs/plugin-react": "^5.2.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "eslint": "^9.22.0",
     "eslint-plugin-react-hooks": "^5.2.0",
     "globals": "^16.0.0",
     "pixelmatch": "^6.0.0",
+    "png-to-ico": "^3.0.2",
     "pngjs": "^7.0.0",
+    "tsup": "^9.0.0",
     "typescript": "~5.8.2",
     "typescript-eslint": "^8.26.0",
-    "vite": "^6.2.2",
-    "vitest": "^3.0.8"
+    "vite": "^7.3.8",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
+  },
+  "main": "dist-electron/main.mjs",
+  "author": {
+    "name": "Rasmi Contributors"
   }
 }

@@ -1,9 +1,10 @@
 import type { AssetRecord, DocumentProject } from '../core/types';
 
-export interface DrawableImage {
-  width: number;
-  height: number;
-}
+/**
+ * Platform-agnostic drawable image accepted by CanvasRenderingContext2D.
+ * Browser HTMLImageElement satisfies this directly; non-DOM runtimes (Node tests) adapt at their boundary.
+ */
+export type DrawableImage = CanvasImageSource & { readonly width: number; readonly height: number };
 
 export interface ImageResolver {
   get(asset: AssetRecord): DrawableImage | undefined;

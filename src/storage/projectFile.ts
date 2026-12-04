@@ -1,6 +1,7 @@
 import { createId } from '../core/id';
 import { MAX_PROJECT_FILE_BYTES, sanitizeFilename, validateProjectData } from '../core/validation';
 import type { DocumentProject } from '../core/types';
+import { getDesktopBridge } from '../platform/host';
 
 export const PROJECT_FILE_EXTENSION = '.iqdoc';
 export const PROJECT_MIME_TYPE = 'application/json';
@@ -83,12 +84,21 @@ export async function saveBlobWithPicker(
   extension: string,
 ): Promise<'saved' | 'cancelled'> {
   const safeName = sanitizeFilename(suggestedName);
+  const finalName = safeName.endsWith(extension) ? safeName : `${safeName}${extension}`;
+
+  // 1) Native desktop (Electron): validated IPC -> OS Save dialog
+  const desktop = getDesktopBridge();
+  if (desktop) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return desktop.saveFile({ bytes, suggestedName: finalName, mimeType, extension });
+  }
+
+  // 2) Web browsers with File System Access API (Chrome / Edge)
   const picker = (window as unknown as { showSaveFilePicker?: (opts: SaveFilePickerOptions) => Promise<SaveFilePickerHandle> }).showSaveFilePicker;
-  // Automated/headless browsers have no native folder dialog; use direct download there.
-  if (typeof picker === 'function' && !navigator.webdriver) {
+  if (typeof picker === 'function') {
     try {
       const handle = await picker({
-        suggestedName: safeName.endsWith(extension) ? safeName : `${safeName}${extension}`,
+        suggestedName: finalName,
         types: [{ description: 'ملف الإخراج', accept: { [mimeType]: [extension] } }],
       });
       const writable = await handle.createWritable();
@@ -98,10 +108,11 @@ export async function saveBlobWithPicker(
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') return 'cancelled';
       // Fallback to classic download when picker is blocked (e.g., sandboxed iframe)
-      downloadBlob(blob, safeName.endsWith(extension) ? safeName : `${safeName}${extension}`);
+      downloadBlob(blob, finalName);
       return 'saved';
     }
   }
-  downloadBlob(blob, safeName.endsWith(extension) ? safeName : `${safeName}${extension}`);
+  // 3) Universal fallback (Firefox / Safari / Android WebView)
+  downloadBlob(blob, finalName);
   return 'saved';
 }

@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { AutosaveEntry } from '../../storage/db';
 import { getStorage } from '../../storage/db';
-import { cloneProjectAsCopy, downloadBlob, parseProjectFile, PROJECT_FILE_EXTENSION, PROJECT_MIME_TYPE, serializeProject } from '../../storage/projectFile';
+import { cloneProjectAsCopy, parseProjectFile, PROJECT_FILE_EXTENSION, PROJECT_MIME_TYPE, saveBlobWithPicker, serializeProject } from '../../storage/projectFile';
 import { useEditorStore } from '../../state/editorStore';
 import { BUILTIN_TEMPLATES, CATEGORY_LABELS, createProjectFromTemplate, getTemplateById } from '../../templates';
 import { getTemplatePreviewProject } from '../../templates/previewCache';
@@ -421,7 +421,14 @@ export function HomeScreen({ data, refresh }: Props) {
                       className="icon-btn"
                       style={{ width: 28, height: 28 }}
                       title="تنزيل نسخة .iqdoc قابلة للنقل"
-                      onClick={() => downloadBlob(new Blob([serializeProject(p)], { type: PROJECT_MIME_TYPE }), `${p.name}${PROJECT_FILE_EXTENSION}`)}
+                      onClick={() =>
+                        void saveBlobWithPicker(
+                          new Blob([serializeProject(p)], { type: PROJECT_MIME_TYPE }),
+                          `${p.name}${PROJECT_FILE_EXTENSION}`,
+                          PROJECT_MIME_TYPE,
+                          PROJECT_FILE_EXTENSION,
+                        )
+                      }
                     >
                       <IconExport size={14} />
                     </button>

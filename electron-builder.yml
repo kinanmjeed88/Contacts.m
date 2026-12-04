@@ -1,0 +1,75 @@
+appId: iq.rasmi.letters
+productName: Rasmi
+copyright: Copyright © 2026 Rasmi
+
+directories:
+  output: release
+  buildResources: desktop/resources
+
+asar: true
+npmRebuild: false
+
+# Modern SHA-256-verified unified toolsets (NSIS 3.12 + rcedit 2.0)
+toolsets:
+  winCodeSign: "1.1.0"
+  nsis: "1.2.1"
+
+# Official Electron hardening fuses (Electron Security Checklist #20)
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+  loadBrowserProcessSpecificV8Snapshot: true
+
+files:
+  - dist/**
+  - dist-electron/**
+  - package.json
+  - "!**/*.map"
+
+# Launch compiled ESM main entry explicitly
+extraMetadata:
+  main: dist-electron/main.mjs
+  name: rasmi-iq-official-letters
+
+publish: null
+
+fileAssociations:
+  - ext: iqdoc
+    name: RasmiProject
+    description: مشروع رَسمي للكتب الرسمية
+    role: Editor
+    icon: desktop/resources/icon.ico
+
+win:
+  executableName: Rasmi
+  icon: desktop/resources/icon.ico
+  artifactName: Rasmi-${version}-${arch}-${target}.${ext}
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  allowElevation: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: رَسمي
+  # NSIS ships one unified Arabic language table (ar_SA -> Arabic.nsh, LCID 1025); ar_IQ has no NSIS table.
+  installerLanguages:
+    - ar_SA
+    - en_US
+  language: "1025"
+  displayLanguageSelector: true
+  deleteAppDataOnUninstall: false
+
+portable:
+  artifactName: Rasmi-${version}-portable-x64.${ext}

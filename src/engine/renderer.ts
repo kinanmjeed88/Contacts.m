@@ -261,7 +261,7 @@ function drawImageFitted(
   ctx.translate(dx + dw / 2, dy + dh / 2);
   ctx.scale(opts.flipH ? -1 : 1, opts.flipV ? -1 : 1);
    
-  ctx.drawImage(img as any, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+  ctx.drawImage(img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 }
 

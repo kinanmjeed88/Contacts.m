@@ -1,6 +1,16 @@
 node_modules/
 dist/
+dist-electron/
+release/
 coverage/
+android/app/src/main/assets/public/
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/keystore.properties
+*.keystore
+*.jks
 *.local
 .DS_Store
 .venv/
