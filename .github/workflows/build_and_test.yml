@@ -48,7 +48,7 @@ jobs:
           }
 
       - name: Run Flutter Tests
-        run: flutter test --reporter expanded | tee test_report.txt
+        run: flutter test --timeout 30s --reporter expanded | tee test_report.txt
 
       - name: Build Android Release APK
         run: flutter build apk --release
@@ -102,7 +102,7 @@ jobs:
         run: flutter analyze
 
       - name: Run Flutter Tests
-        run: flutter test
+        run: flutter test --timeout 30s
 
       - name: Build Windows Release
         run: flutter build windows --release

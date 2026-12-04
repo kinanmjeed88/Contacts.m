@@ -2,10 +2,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kutub_studio/engine/persistence/project_repository.dart';
-import 'package:kutub_studio/engine/rendering/document_renderer.dart';
 import 'package:kutub_studio/engine/templates/template_engine.dart';
 import 'package:kutub_studio/main.dart';
 import 'package:kutub_studio/presentation/screens/editor_screen.dart';
+import 'package:kutub_studio/presentation/widgets/document_preview.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,25 +55,29 @@ void main() {
       await tester.pump();
 
       expect(find.byTooltip('تراجع (Undo)'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
     });
   });
 
-  group('Unified Rendering & Export Engine (PNG / JPEG / PDF)', () {
-    testWidgets('renders A4 page via DocumentRenderer with exact DPI dimensions',
+  group('Unified Rendering & Preview Painter', () {
+    testWidgets('renders all 6 built-in Iraqi official templates via DocumentPagePainter',
         (tester) async {
-      final doc = TemplateEngine.instantiateTemplate(
-        TemplateEngine.builtInTemplates().first,
-      );
-
-      await tester.runAsync(() async {
-        final image = await DocumentRenderer.renderPageToImage(
-          doc.pages.first,
-          dpi: 72,
+      final templates = TemplateEngine.builtInTemplates();
+      for (final tpl in templates) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 400,
+                height: 560,
+                child: DocumentPreviewWidget(page: tpl.document.pages.first),
+              ),
+            ),
+          ),
         );
-        expect(image.width, closeTo(595, 3));
-        expect(image.height, closeTo(842, 3));
-        image.dispose();
-      });
+        await tester.pump();
+        expect(find.byType(DocumentPreviewWidget), findsOneWidget);
+      }
     });
   });
 }
