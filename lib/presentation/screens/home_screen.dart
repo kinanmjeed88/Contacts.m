@@ -147,7 +147,12 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             Icon(Icons.account_balance_outlined, color: AppTheme.accentGold),
             SizedBox(width: 10),
-            Text(AppConstants.appNameAr),
+            Flexible(
+              child: Text(
+                AppConstants.appNameAr,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         actions: [
