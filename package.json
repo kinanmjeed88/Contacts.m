@@ -2,7 +2,7 @@
   "name": "rasmi-iq-official-letters",
   "private": true,
   "version": "1.0.0",
-  "description": "نظام رسمي لإنشاء وتحرير الكتب الرسمية العراقية بصرياً اعتماداً على النماذج الأصلية",
+  "description": "Rasmi - Iraqi Official Letter Editor (mm-accurate, offline-first)",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",

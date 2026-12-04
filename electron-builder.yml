@@ -62,7 +62,9 @@ nsis:
   allowElevation: false
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: رَسمي
+  # Arabic shortcut/uninstall/description strings are injected via UTF-8 script in desktop/installer.nsh
+  # (never via /D CLI defines, which Windows makensis parses as ANSI).
+  include: desktop/installer.nsh
   # NSIS ships one unified Arabic language table (ar_SA -> Arabic.nsh, LCID 1025); ar_IQ has no NSIS table.
   installerLanguages:
     - ar_SA
