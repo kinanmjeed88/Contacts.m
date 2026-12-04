@@ -18,7 +18,10 @@ void main() {
 
       final repo = ProjectRepository(overrideRootDir: tempDir);
       await tester.pumpWidget(KutubStudioApp(repository: repo));
-      await tester.pumpAndSettle();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+      );
+      await tester.pump();
 
       expect(find.text('استوديو الكتب الرسمية'), findsOneWidget);
       expect(find.text('كتاب رسمي جديد'), findsOneWidget);
@@ -45,11 +48,11 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
 
       expect(find.text('إضافة نص'), findsOneWidget);
       await tester.tap(find.text('إضافة نص'));
-      await tester.pumpAndSettle();
+      await tester.pump();
 
       expect(find.byTooltip('تراجع (Undo)'), findsOneWidget);
     });
