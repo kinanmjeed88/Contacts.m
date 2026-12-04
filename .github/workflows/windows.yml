@@ -92,7 +92,7 @@ jobs:
           }
           $hashes | Set-Content -Encoding utf8 "$out/SHA256SUMS.txt"
           Get-ChildItem $out | Format-Table Name, Length
-          if (-not (Test-Path "$out/Rasmi-$version-x64-nsis.exe")) { throw "Missing NSIS installer exe" }
+          if (-not (Test-Path "$out/Rasmi-$version-Setup-x64.exe")) { throw "Missing NSIS installer exe" }
           if (-not (Test-Path "$out/Rasmi-$version-portable-x64.exe")) { throw "Missing portable exe" }
 
       - name: Upload Windows artifacts

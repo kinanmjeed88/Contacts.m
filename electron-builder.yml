@@ -48,7 +48,6 @@ fileAssociations:
 win:
   executableName: Rasmi
   icon: icon.ico
-  artifactName: Rasmi-${version}-${arch}-${target}.${ext}
   target:
     - target: nsis
       arch: [x64]
@@ -56,6 +55,7 @@ win:
       arch: [x64]
 
 nsis:
+  artifactName: Rasmi-${version}-Setup-x64.${ext}
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

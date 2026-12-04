@@ -17,7 +17,7 @@
     "icons": "node tools/generate_icons.mjs",
     "desktop:compile": "node tools/clean.mjs dist-electron && tsup",
     "desktop:start": "npm run build && npm run icons && npm run desktop:compile && electron .",
-    "desktop:build:win": "npm run build && npm run icons && npm run desktop:compile && electron-builder --win --config electron-builder.yml",
+    "desktop:build:win": "npm run build && npm run icons && npm run desktop:compile && electron-builder --win --publish never --config electron-builder.yml",
     "android:sync": "tsc --noEmit && vite build --mode capacitor && npm run icons && cap sync android",
     "android:open": "npm run android:sync && cap open android"
   },
