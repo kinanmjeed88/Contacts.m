@@ -29,6 +29,7 @@ jobs:
         run: |
           if [ ! -d "android" ]; then
             flutter create --platforms=android --org iq.official --project-name kutub_studio .
+            rm -f test/widget_test.dart
           fi
 
       - name: Install dependencies
@@ -85,6 +86,7 @@ jobs:
           flutter config --enable-windows-desktop
           if (-not (Test-Path "windows")) {
             flutter create --platforms=windows --org iq.official --project-name kutub_studio .
+            if (Test-Path "test\widget_test.dart") { Remove-Item "test\widget_test.dart" -Force }
           }
 
       - name: Install dependencies
