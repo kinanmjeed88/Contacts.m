@@ -1,8 +1,5 @@
 import 'dart:typed_data';
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 import '../../domain/document_models.dart';
 import '../../engine/export/export_engine.dart';
 
@@ -64,37 +61,17 @@ class _ExportDialogState extends State<ExportDialog> {
           break;
       }
 
-      String? savePath;
-      try {
-        savePath = await FilePicker.platform.saveFile(
-          dialogTitle: 'حفظ الكتاب الرسمي',
-          fileName: '${widget.document.name}.$ext',
-          type: FileType.custom,
-          allowedExtensions: [ext],
-        );
-      } catch (_) {
-        savePath = null;
-      }
-
-      if (savePath == null || savePath.isEmpty) {
-        final docsDir = await getApplicationDocumentsDirectory();
-        savePath = p.join(
-          docsDir.path,
-          'KutubOfficialStudio',
-          'exports',
-          '${widget.document.name}_${DateTime.now().millisecondsSinceEpoch}.$ext',
-        );
-      }
-
-      final file = await ExportEngine.saveExportToFile(
+      final file = await ExportEngine.saveToDownloadsSubfolder(
         bytes: bytes,
-        filePath: savePath,
+        documentName: widget.document.name,
+        extension: ext,
       );
 
       if (mounted) {
         setState(() {
           _busy = false;
-          _statusMessage = 'تم التصدير بنجاح إلى:\n${file.path}';
+          _statusMessage =
+              'تم الحفظ داخل مجلد التحميلات بنجاح:\n${file.path}';
         });
       }
     } catch (e) {
@@ -151,7 +128,30 @@ class _ExportDialogState extends State<ExportDialog> {
                 'صيغة التصدير',
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0F4FA),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.folder_outlined, size: 16),
+                    SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'مسار الحفظ الحصري: Downloads/${ExportEngine.downloadsSubfolderName}',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
               SegmentedButton<ExportFormat>(
                 segments: const [
                   ButtonSegment(

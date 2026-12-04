@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kutub_studio/core/constants.dart';
 import 'package:kutub_studio/domain/document_models.dart';
 import 'package:kutub_studio/engine/document/document_controller.dart';
+import 'package:kutub_studio/engine/export/export_engine.dart';
 import 'package:kutub_studio/engine/persistence/project_repository.dart';
 import 'package:kutub_studio/engine/templates/template_engine.dart';
 
@@ -169,6 +171,42 @@ void main() {
       expect(restored.pages.length, 10);
       expect(restored.pages.last.elements.length, 150);
       expect(sw.elapsedMilliseconds, lessThan(4000));
+    });
+  });
+
+  group('Exclusive Downloads Subfolder Export', () {
+    test('saves PDF and image files exclusively inside Downloads/KutubOfficialStudio',
+        () async {
+      final mockDownloads = await Directory.systemTemp.createTemp('mock_dl_');
+      try {
+        final pdfFile = await ExportEngine.saveToDownloadsSubfolder(
+          bytes: Uint8List.fromList([1, 2, 3, 4]),
+          documentName: 'كتاب رسمي: إعمام/2026',
+          extension: 'pdf',
+          overrideDownloadsDir: mockDownloads,
+        );
+        final pngFile = await ExportEngine.saveToDownloadsSubfolder(
+          bytes: Uint8List.fromList([5, 6, 7, 8]),
+          documentName: 'كتاب رسمي',
+          extension: 'png',
+          overrideDownloadsDir: mockDownloads,
+        );
+
+        expect(await pdfFile.exists(), isTrue);
+        expect(await pngFile.exists(), isTrue);
+        expect(
+          pdfFile.parent.path.endsWith(ExportEngine.downloadsSubfolderName),
+          isTrue,
+        );
+        expect(
+          pngFile.parent.path.endsWith(ExportEngine.downloadsSubfolderName),
+          isTrue,
+        );
+        expect(pdfFile.path.endsWith('.pdf'), isTrue);
+        expect(pngFile.path.endsWith('.png'), isTrue);
+      } finally {
+        await mockDownloads.delete(recursive: true);
+      }
     });
   });
 }
