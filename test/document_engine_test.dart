@@ -18,9 +18,9 @@ void main() {
   });
 
   group('Template Engine & Official Iraqi Models', () {
-    test('provides 6 authentic built-in Iraqi official templates', () {
+    test('provides 19 authentic built-in Iraqi official templates', () {
       final templates = TemplateEngine.builtInTemplates();
-      expect(templates.length, 6);
+      expect(templates.length, 19);
       for (final tpl in templates) {
         expect(tpl.document.pages, isNotEmpty);
         expect(tpl.document.pages.first.elements, isNotEmpty);

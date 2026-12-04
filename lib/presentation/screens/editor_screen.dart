@@ -492,44 +492,64 @@ class _EditorScreenState extends State<EditorScreen> {
     return Container(
       height: 44,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
-          // Pages controls
-          for (int i = 0; i < pages.length; i++)
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: ChoiceChip(
-                label: Text('صفحة ${i + 1}', style: const TextStyle(fontSize: 11)),
-                selected: i == _controller.activePageIndex,
-                onSelected: (_) {
-                  _controller.selectPage(i);
-                  _preloadCurrentPage();
-                },
+          // Scrollable pages controls (prevents overflow on narrow mobile screens)
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (int i = 0; i < pages.length; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: ChoiceChip(
+                        label: Text(
+                          'صفحة ${i + 1}',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        selected: i == _controller.activePageIndex,
+                        onSelected: (_) {
+                          _controller.selectPage(i);
+                          _preloadCurrentPage();
+                        },
+                      ),
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.add_circle_outline, size: 18),
+                    tooltip: 'إضافة صفحة',
+                    onPressed: _controller.addPage,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.copy_all_outlined, size: 18),
+                    tooltip: 'تكرار الصفحة الحالية',
+                    onPressed: _controller.duplicateActivePage,
+                  ),
+                  if (pages.length > 1)
+                    IconButton(
+                      icon: const Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: Colors.red,
+                      ),
+                      tooltip: 'حذف الصفحة الحالية',
+                      onPressed: _controller.deleteActivePage,
+                    ),
+                ],
               ),
             ),
-          IconButton(
-            icon: const Icon(Icons.add_circle_outline, size: 18),
-            tooltip: 'إضافة صفحة',
-            onPressed: _controller.addPage,
           ),
-          IconButton(
-            icon: const Icon(Icons.copy_all_outlined, size: 18),
-            tooltip: 'تكرار الصفحة الحالية',
-            onPressed: _controller.duplicateActivePage,
-          ),
-          if (pages.length > 1)
-            IconButton(
-              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-              tooltip: 'حذف الصفحة الحالية',
-              onPressed: _controller.deleteActivePage,
+          const SizedBox(width: 8),
+          Flexible(
+            flex: 0,
+            child: Text(
+              _statusText,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11, color: Colors.black54),
             ),
-          const Spacer(),
-          Text(
-            _statusText,
-            style: const TextStyle(fontSize: 11, color: Colors.black54),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 8),
           Text(
             '${(_controller.zoom * 100).round()}%',
             style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
