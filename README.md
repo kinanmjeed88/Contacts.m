@@ -116,7 +116,7 @@ cd android
   - `contextIsolation: true`، `sandbox: true`، `nodeIntegration: false`، `webSecurity: true`، وتعطيل DevTools في النسخة المُعبّأة، ورفض كل طلبات الأذونات، ومنع التنقل وفتح النوافذ الخارجية داخل التطبيق.
   - **Electron Fuses** مفعّلة في الحزمة: `onlyLoadAppFromAsar` + `enableEmbeddedAsarIntegrityValidation` (تحقق تكامل `app.asar` على Windows) + تعطيل `RunAsNode` و`NODE_OPTIONS` وفحص CLI + `grantFileProtocolExtraPrivileges: false`.
   - **عقد IPC واحد مشترك** (`desktop/protocol.ts`) مع إعادة تحقق كاملة داخل العملية الرئيسية لكل طلب حفظ قادم من العارض (أنواع PNG/JPEG/PDF/IQDOC المسموحة فقط، حد أقصى 200 MiB، تهذيب أسماء Windows المحجوزة)، والتحقق من أصل الإطار المرسل، وحفظ متزامن قبل الإغلاق بمهلة محدودة لا تحبس المستخدم.
-- **حزم أدوات البناء موثوقة:** `electron-builder` يستخدم حزم `winCodeSign 1.1.0` و`nsis 1.2.1` المثبتة ببصمات SHA-256 رسمية.
+- **حزم أدوات البناء موثوقة:** يعتمد `electron-builder` حزم أدواته الافتراضية المثبّتة ببصمات SHA-256/SHA-512 داخل `app-builder-lib`، والتي تستدعي `makensis.exe` مباشرةً على Windows دون غلاف `cmd.exe` يفسد الاقتباسات أو الترميز.
 
 ---
 

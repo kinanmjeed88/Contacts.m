@@ -9,10 +9,9 @@ directories:
 asar: true
 npmRebuild: false
 
-# Modern SHA-256-verified unified toolsets (NSIS 3.12 + rcedit 2.0)
-toolsets:
-  winCodeSign: "1.1.0"
-  nsis: "1.2.1"
+# Use electron-builder's built-in checksum-pinned default Windows toolsets: they invoke
+# Bin\makensis.exe directly via CreateProcessW (unlike nsis-bundle 3.12's makensis.cmd wrapper,
+# which re-parses -XVIAddVersionKey quotes through cmd.exe and fails with unterminated string).
 
 # Official Electron hardening fuses (Electron Security Checklist #20)
 electronFuses:
