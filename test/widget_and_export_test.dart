@@ -27,7 +27,6 @@ void main() {
       expect(find.text('استوديو الكتب الرسمية'), findsOneWidget);
       expect(find.text('كتاب رسمي جديد'), findsOneWidget);
 
-      await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
 
@@ -49,7 +48,11 @@ void main() {
         MaterialApp(
           home: Directionality(
             textDirection: TextDirection.rtl,
-            child: EditorScreen(initialDocument: doc, repository: repo),
+            child: EditorScreen(
+              initialDocument: doc,
+              repository: repo,
+              enableAutoSave: false,
+            ),
           ),
         ),
       );
@@ -60,7 +63,6 @@ void main() {
       await tester.pump();
 
       expect(find.byTooltip('تراجع (Undo)'), findsOneWidget);
-      await tester.pumpWidget(const SizedBox.shrink());
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
   });

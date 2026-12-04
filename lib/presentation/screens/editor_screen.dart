@@ -15,11 +15,13 @@ import '../widgets/properties_panel.dart';
 class EditorScreen extends StatefulWidget {
   final OfficialDocument initialDocument;
   final ProjectRepository repository;
+  final bool enableAutoSave;
 
   const EditorScreen({
     super.key,
     required this.initialDocument,
     required this.repository,
+    this.enableAutoSave = true,
   });
 
   @override
@@ -38,10 +40,12 @@ class _EditorScreenState extends State<EditorScreen> {
     _controller = DocumentController(widget.initialDocument);
     _controller.addListener(_onControllerChanged);
     _preloadCurrentPage();
-    _autoSaveTimer = Timer.periodic(
-      const Duration(seconds: 25),
-      (_) => _autoSaveIfDirty(),
-    );
+    if (widget.enableAutoSave) {
+      _autoSaveTimer = Timer.periodic(
+        const Duration(seconds: 25),
+        (_) => _autoSaveIfDirty(),
+      );
+    }
   }
 
   Future<void> _preloadCurrentPage() async {
