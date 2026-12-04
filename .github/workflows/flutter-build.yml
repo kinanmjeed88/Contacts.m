@@ -27,7 +27,13 @@ jobs:
             exit 1
           fi
       - run: dart format --output=none --set-exit-if-changed lib test
-      - run: flutter analyze
+      - name: Analyze
+        shell: bash
+        run: |
+          if ! flutter analyze > analyze.log 2>&1; then
+            message=$(cat analyze.log); message="${message//'%'/'%25'}"; message="${message//$'\n'/'%0A'}"; message="${message//$'\r'/'%0D'}"
+            echo "::error::$message"; exit 1
+          fi
       - run: flutter test
       - uses: actions/upload-artifact@v4
         with:
@@ -52,7 +58,13 @@ jobs:
       - run: flutter create --platforms=android --project-name official_letters --org org.officialletters .
       - run: flutter pub get
       # No release signing credentials exist. Debug signing is not a production release.
-      - run: flutter build apk --debug
+      - name: Build Android
+        shell: bash
+        run: |
+          if ! flutter build apk --debug > android.log 2>&1; then
+            message=$(cat android.log); message="${message//'%'/'%25'}"; message="${message//$'\n'/'%0A'}"; message="${message//$'\r'/'%0D'}"
+            echo "::error::$message"; exit 1
+          fi
       - name: Validate APK structure
         run: |
           set -eu
