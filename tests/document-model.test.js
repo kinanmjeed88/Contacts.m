@@ -14,6 +14,7 @@ test('validates bounded multi-page projects and rejects unsafe/corrupt payloads'
   assert.equal(isValidProject({ ...valid, pages: [] }), false);
   assert.equal(isValidProject({ ...valid, pages: [{ ...valid.pages[0], background: '../secret.jpg' }] }), false);
   assert.equal(isValidProject({ ...valid, pages: [{ ...valid.pages[0], width: 20000 }] }), false);
+  assert.equal(isValidProject({ ...valid, pages: [{ ...valid.pages[0], items: [{ ...valid.pages[0].items[0], x: 580 }] }] }), false);
   assert.equal(isValidProject({ ...valid, pages: [{ ...valid.pages[0], items: [{ ...valid.pages[0].items[0], type: 'image', src: 'javascript:alert(1)' }] }] }), false);
 });
 

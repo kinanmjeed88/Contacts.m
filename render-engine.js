@@ -59,6 +59,8 @@ export async function renderPageCanvas(page, scale = 1) {
       context.textAlign = item.align === 'left' ? 'left' : item.align === 'center' ? 'center' : 'right';
       context.direction = item.direction || 'rtl';
       context.font = `${item.weight || 400} ${item.size * scale}px ${item.font || 'Tahoma, Arial, sans-serif'}`;
+      if ('letterSpacing' in context) context.letterSpacing = `${(item.letterSpacing || 0) * scale}px`;
+      const lineSpacing = item.lineSpacing || 1.55;
       const width = item.w * scale;
       const lines = wrapText(context, item.text, width);
       context.beginPath();
@@ -66,9 +68,12 @@ export async function renderPageCanvas(page, scale = 1) {
       context.clip();
       lines.forEach((line, index) => context.fillText(line,
         context.textAlign === 'right' ? width : context.textAlign === 'center' ? width / 2 : 0,
-        (item.size * .95 + index * item.size * 1.55) * scale, width));
+        (item.size * .95 + index * item.size * lineSpacing) * scale, width));
     } else if (assets.has(item.id)) {
-      context.drawImage(assets.get(item.id), 0, 0, item.w * scale, item.h * scale);
+      const image = assets.get(item.id);
+      const fit = Math.min(item.w * scale / image.naturalWidth, item.h * scale / image.naturalHeight);
+      const width = image.naturalWidth * fit, height = image.naturalHeight * fit;
+      context.drawImage(image, (item.w * scale - width) / 2, (item.h * scale - height) / 2, width, height);
     }
     context.restore();
   }

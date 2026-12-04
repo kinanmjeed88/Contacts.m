@@ -24,7 +24,7 @@ export function isValidProject(project) {
     Array.isArray(page.items) && page.items.length <= 2000 &&
     (!page.background || IMAGE_FILES.includes(page.background) || validImageData(page.background)) &&
     page.items.every(item => item && typeof item.id === 'string' && ['text', 'image'].includes(item.type) &&
-      [item.x, item.y, item.w, item.h].every(Number.isFinite) && item.w > 0 && item.h > 0 && item.w <= 10000 && item.h <= 10000 &&
+      [item.x, item.y, item.w, item.h].every(Number.isFinite) && item.x >= 0 && item.y >= 0 && item.w > 0 && item.h > 0 && item.x + item.w <= page.width && item.y + item.h <= page.height && item.w <= 10000 && item.h <= 10000 &&
       (item.type === 'text' ? typeof item.text === 'string' && item.text.length <= 50000 :
         typeof item.src === 'string' && item.src.length <= 22000000 && validImageData(item.src))));
 }
