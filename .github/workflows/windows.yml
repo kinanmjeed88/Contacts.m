@@ -51,7 +51,16 @@ jobs:
         run: npm run verify
 
       - name: Build Windows NSIS installer + portable (Electron Fuses hardened)
-        run: npm run desktop:build:win
+        shell: pwsh
+        run: |
+          npm run desktop:build:win *>&1 | Tee-Object -FilePath build-win.log
+          $code = $LASTEXITCODE
+          if ($code -ne 0) {
+            "## Windows build failed — last 120 log lines`n``````text" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            (Get-Content build-win.log -Tail 120) -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit $code
+          }
 
       - name: Stage artifacts & compute SHA-256 checksums
         shell: pwsh

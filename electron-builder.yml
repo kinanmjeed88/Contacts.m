@@ -43,11 +43,11 @@ fileAssociations:
     name: RasmiProject
     description: مشروع رَسمي للكتب الرسمية
     role: Editor
-    icon: desktop/resources/icon.ico
+    icon: icon.ico
 
 win:
   executableName: Rasmi
-  icon: desktop/resources/icon.ico
+  icon: icon.ico
   artifactName: Rasmi-${version}-${arch}-${target}.${ext}
   target:
     - target: nsis
