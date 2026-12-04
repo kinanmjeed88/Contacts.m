@@ -195,7 +195,7 @@ class TemplateEngine {
         updatedAt: now,
         documentType: 'كتاب وزاري',
         templateId: 'tpl_ministry_classic_framed',
-        pages: [
+        pages: const [
           DocPage(
             id: 'page_1',
             name: 'صفحة 1',
@@ -458,7 +458,7 @@ class TemplateEngine {
         updatedAt: now,
         documentType: 'كتاب اتحادي',
         templateId: 'tpl_federal_bilingual',
-        pages: [
+        pages: const [
           DocPage(
             id: 'page_1',
             name: 'صفحة 1',
@@ -693,7 +693,7 @@ class TemplateEngine {
         updatedAt: now,
         documentType: 'كتاب برلماني',
         templateId: 'tpl_parliamentary_bilingual',
-        pages: [
+        pages: const [
           DocPage(
             id: 'page_1',
             name: 'صفحة 1',
@@ -935,7 +935,7 @@ class TemplateEngine {
         updatedAt: now,
         documentType: 'أمر إداري',
         templateId: 'tpl_modern_admin_order',
-        pages: [
+        pages: const [
           DocPage(
             id: 'page_1',
             name: 'صفحة 1',
@@ -1126,7 +1126,7 @@ class TemplateEngine {
         updatedAt: now,
         documentType: 'وثيقة مدرسية',
         templateId: 'tpl_school_status_form',
-        pages: [
+        pages: const [
           DocPage(
             id: 'page_1',
             name: 'صفحة 1',
@@ -1361,7 +1361,7 @@ class TemplateEngine {
         updatedAt: now,
         documentType: 'جدول أعمال',
         templateId: 'tpl_council_agenda',
-        pages: [
+        pages: const [
           DocPage(
             id: 'page_1',
             name: 'صفحة 1',

@@ -51,17 +51,20 @@ class PropertiesPanel extends StatelessWidget {
               const Color(0xFFF0F4F8),
             ])
               InkWell(
-                onTap: () => controller.updatePageBackgroundColor(c.toARGB32()),
+                onTap: () =>
+                    controller.updatePageBackgroundColor(_colorToArgb(c)),
                 child: Container(
                   width: 26,
                   height: 26,
                   decoration: BoxDecoration(
                     color: c,
                     border: Border.all(
-                      color: page.backgroundColorValue == c.toARGB32()
+                      color: page.backgroundColorValue == _colorToArgb(c)
                           ? Colors.blue
                           : Colors.grey,
-                      width: page.backgroundColorValue == c.toARGB32() ? 2 : 1,
+                      width: page.backgroundColorValue == _colorToArgb(c)
+                          ? 2
+                          : 1,
                     ),
                     borderRadius: BorderRadius.circular(4),
                   ),
@@ -467,7 +470,7 @@ class _ColorSwatches extends StatelessWidget {
       children: [
         for (final color in AppConstants.officialPalette)
           InkWell(
-            onTap: () => onSelect(color.toARGB32()),
+            onTap: () => onSelect(_colorToArgb(color)),
             child: Container(
               width: 24,
               height: 24,
@@ -475,10 +478,10 @@ class _ColorSwatches extends StatelessWidget {
                 color: color,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: selectedColorValue == color.toARGB32()
+                  color: selectedColorValue == _colorToArgb(color)
                       ? Colors.blue
                       : Colors.grey.shade400,
-                  width: selectedColorValue == color.toARGB32() ? 2.5 : 1,
+                  width: selectedColorValue == _colorToArgb(color) ? 2.5 : 1,
                 ),
               ),
             ),
@@ -486,4 +489,12 @@ class _ColorSwatches extends StatelessWidget {
       ],
     );
   }
+}
+
+int _colorToArgb(Color c) {
+  final a = (c.a * 255.0).round().clamp(0, 255);
+  final r = (c.r * 255.0).round().clamp(0, 255);
+  final g = (c.g * 255.0).round().clamp(0, 255);
+  final b = (c.b * 255.0).round().clamp(0, 255);
+  return (a << 24) | (r << 16) | (g << 8) | b;
 }
