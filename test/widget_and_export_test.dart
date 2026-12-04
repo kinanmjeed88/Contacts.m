@@ -13,24 +13,29 @@ void main() {
   group('Widget Tests — Home & Live Visual Editor', () {
     testWidgets('renders Arabic RTL HomeScreen and opens Official Templates',
         (tester) async {
-      final tempDir = await Directory.systemTemp.createTemp('kutub_ui_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      final tempDir = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('kutub_ui_'),
+      );
 
       final repo = ProjectRepository(overrideRootDir: tempDir);
       await tester.pumpWidget(KutubStudioApp(repository: repo));
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 200)),
+        () => Future<void>.delayed(const Duration(milliseconds: 150)),
       );
       await tester.pump();
 
       expect(find.text('استوديو الكتب الرسمية'), findsOneWidget);
       expect(find.text('كتاب رسمي جديد'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
 
     testWidgets('EditorScreen allows adding text and undo/redo',
         (tester) async {
-      final tempDir = await Directory.systemTemp.createTemp('kutub_ed_');
-      addTearDown(() => tempDir.delete(recursive: true));
+      final tempDir = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('kutub_ed_'),
+      );
 
       final repo = ProjectRepository(overrideRootDir: tempDir);
       final doc = TemplateEngine.instantiateTemplate(
@@ -56,6 +61,7 @@ void main() {
 
       expect(find.byTooltip('تراجع (Undo)'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
   });
 
