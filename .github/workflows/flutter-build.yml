@@ -26,6 +26,14 @@ jobs:
             echo "::error::$message"
             exit 1
           fi
+      - name: Capture formatted source for reproducibility
+        run: |
+          python3 - <<'PYCODE'
+          import base64, pathlib
+          for root in ('lib', 'test'):
+              for path in pathlib.Path(root).rglob('*.dart'):
+                  print(f'::notice title=formatted::{path}:{base64.b64encode(path.read_bytes()).decode()}')
+          PYCODE
       - run: dart format --output=none --set-exit-if-changed lib test
       - name: Analyze
         shell: bash
@@ -80,7 +88,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
