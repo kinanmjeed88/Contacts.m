@@ -21,8 +21,12 @@ void main() {
       );
 
       final repo = ProjectRepository(overrideRootDir: tempDir);
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(KutubStudioApp(repository: repo));
       await tester.runAsync(
