@@ -66,14 +66,8 @@ jobs:
           $code = $LASTEXITCODE
           Get-Content build-win.log -Tail 40
           if ($code -ne 0) {
-            $summary = @"
-## Windows build failed (exit $code) — last 150 log lines
-
-``````text
-$((Get-Content build-win.log -Tail 150) -join "`n")
-``````
-"@
-            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8
+            $lines = @("## Windows build failed (exit $code) - last 150 log lines", "", '```text') + (Get-Content build-win.log -Tail 150) + @('```')
+            [System.IO.File]::WriteAllLines($env:GITHUB_STEP_SUMMARY, $lines, [System.Text.UTF8Encoding]::new($false))
             exit $code
           }
 
