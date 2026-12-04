@@ -26,15 +26,53 @@ jobs:
             echo "::error::$message"
             exit 1
           fi
-      - name: Capture formatted source for reproducibility
+      - name: Capture formatter chunk group 0
         run: |
           python3 - <<'PYCODE'
           import base64, pathlib
+          chunks = []
           for root in ('lib', 'test'):
-              for path in pathlib.Path(root).rglob('*.dart'):
+              for path in sorted(pathlib.Path(root).rglob('*.dart')):
                   data = base64.b64encode(path.read_bytes()).decode()
-                  for index in range(0, len(data), 2000):
-                      print(f'::notice title=formatted-chunk::{path}:{index // 2000}:{data[index:index+2000]}')
+                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
+          for path, index, data in chunks[0:9]:
+              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
+          PYCODE
+      - name: Capture formatter chunk group 1
+        run: |
+          python3 - <<'PYCODE'
+          import base64, pathlib
+          chunks = []
+          for root in ('lib', 'test'):
+              for path in sorted(pathlib.Path(root).rglob('*.dart')):
+                  data = base64.b64encode(path.read_bytes()).decode()
+                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
+          for path, index, data in chunks[9:18]:
+              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
+          PYCODE
+      - name: Capture formatter chunk group 2
+        run: |
+          python3 - <<'PYCODE'
+          import base64, pathlib
+          chunks = []
+          for root in ('lib', 'test'):
+              for path in sorted(pathlib.Path(root).rglob('*.dart')):
+                  data = base64.b64encode(path.read_bytes()).decode()
+                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
+          for path, index, data in chunks[18:27]:
+              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
+          PYCODE
+      - name: Capture formatter chunk group 3
+        run: |
+          python3 - <<'PYCODE'
+          import base64, pathlib
+          chunks = []
+          for root in ('lib', 'test'):
+              for path in sorted(pathlib.Path(root).rglob('*.dart')):
+                  data = base64.b64encode(path.read_bytes()).decode()
+                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
+          for path, index, data in chunks[27:36]:
+              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
           PYCODE
       - run: dart format --output=none --set-exit-if-changed lib test
       - name: Analyze
