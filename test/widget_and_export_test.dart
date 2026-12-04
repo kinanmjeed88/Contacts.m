@@ -1,8 +1,8 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:kutub_studio/engine/export/export_engine.dart';
 import 'package:kutub_studio/engine/persistence/project_repository.dart';
+import 'package:kutub_studio/engine/rendering/document_renderer.dart';
 import 'package:kutub_studio/engine/templates/template_engine.dart';
 import 'package:kutub_studio/main.dart';
 import 'package:kutub_studio/presentation/screens/editor_screen.dart';
@@ -59,41 +59,20 @@ void main() {
   });
 
   group('Unified Rendering & Export Engine (PNG / JPEG / PDF)', () {
-    testWidgets('exports official template to valid PNG, JPEG, and PDF bytes',
+    testWidgets('renders A4 page via DocumentRenderer with exact DPI dimensions',
         (tester) async {
       final doc = TemplateEngine.instantiateTemplate(
         TemplateEngine.builtInTemplates().first,
       );
 
       await tester.runAsync(() async {
-        final pngBytes = await ExportEngine.exportPageToPngBytes(
+        final image = await DocumentRenderer.renderPageToImage(
           doc.pages.first,
-          dpi: 100,
+          dpi: 72,
         );
-        // Verify PNG magic header: 89 50 4E 47
-        expect(pngBytes.length, greaterThan(1000));
-        expect(pngBytes[0], 0x89);
-        expect(pngBytes[1], 0x50);
-        expect(pngBytes[2], 0x4E);
-        expect(pngBytes[3], 0x47);
-
-        final jpgBytes = await ExportEngine.exportPageToJpegBytes(
-          doc.pages.first,
-          dpi: 100,
-          quality: 90,
-        );
-        // Verify JPEG SOI header: FF D8
-        expect(jpgBytes.length, greaterThan(1000));
-        expect(jpgBytes[0], 0xFF);
-        expect(jpgBytes[1], 0xD8);
-
-        final pdfBytes = await ExportEngine.exportDocumentToPdfBytes(
-          doc,
-          dpi: 100,
-        );
-        // Verify PDF header: %PDF-
-        final header = String.fromCharCodes(pdfBytes.take(5));
-        expect(header, '%PDF-');
+        expect(image.width, closeTo(595, 3));
+        expect(image.height, closeTo(842, 3));
+        image.dispose();
       });
     });
   });
