@@ -18,7 +18,14 @@ jobs:
       - run: flutter pub get
       # Format a working copy, then enforce that it is validly formatted.
       # This does not establish that the committed sources were preformatted.
-      - run: dart format lib test
+      - name: Format Dart sources
+        shell: bash
+        run: |
+          if ! dart format lib test > format.log 2>&1; then
+            message=$(cat format.log); message="${message//'%'/'%25'}"; message="${message//$'\n'/'%0A'}"; message="${message//$'\r'/'%0D'}"
+            echo "::error::$message"
+            exit 1
+          fi
       - run: dart format --output=none --set-exit-if-changed lib test
       - run: flutter analyze
       - run: flutter test
@@ -37,7 +44,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: '3.27.4'
@@ -73,7 +79,15 @@ jobs:
       - run: flutter config --enable-windows-desktop
       - run: flutter create --platforms=windows --project-name official_letters --org org.officialletters .
       - run: flutter pub get
-      - run: flutter build windows --release
+      - name: Build Windows
+        shell: pwsh
+        run: |
+          flutter build windows --release *> build.log
+          if ($LASTEXITCODE -ne 0) {
+            $message = (Get-Content build.log -Raw).Replace('%','%25').Replace("`r",'%0D').Replace("`n",'%0A')
+            Write-Output "::error::$message"
+            exit 1
+          }
       - name: Validate and package Windows distribution
         shell: pwsh
         run: |
