@@ -22,7 +22,7 @@ function jpegSize(name) {
 }
 
 test('all tracked source samples are indexed and have readable dimensions', () => {
-  const catalog = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const catalog = fs.readFileSync(path.join(root, 'document-model.js'), 'utf8');
   assert.equal(images.length, 23);
   for (const name of images) {
     assert.ok(catalog.includes(name), `${name} absent from template catalog`);
