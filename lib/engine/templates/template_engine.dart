@@ -200,7 +200,7 @@ class TemplateEngine {
             id: 'page_1',
             name: 'صفحة 1',
             elements: [
-              const DocElement(
+              DocElement(
                 id: 'el_frame',
                 name: 'الإطار الزخرفي الرسمي',
                 type: ElementType.shape,
@@ -213,7 +213,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF1A1A1A,
                 strokeWidthMm: 0.6,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_watermark',
                 name: 'العلامة المائية المركزية',
                 type: ElementType.shape,
@@ -228,7 +228,7 @@ class TemplateEngine {
                 fillColorValue: 0x15000000,
                 text: 'جمهورية العراق\nوزارة التربية',
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_basmalah',
                 name: 'البسملة',
                 type: ElementType.text,
@@ -246,7 +246,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_ministry_right',
                 name: 'الترويسة اليمنى (الوزارة)',
                 type: ElementType.text,
@@ -264,7 +264,7 @@ class TemplateEngine {
                   lineHeight: 1.4,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_eagle_seal',
                 name: 'شعار الجمهورية المركزي',
                 type: ElementType.shape,
@@ -278,7 +278,7 @@ class TemplateEngine {
                 fillColorValue: 0x18B89146,
                 text: 'العراق',
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_directorate_left',
                 name: 'المديرية والعدد والتاريخ',
                 type: ElementType.text,
@@ -297,7 +297,7 @@ class TemplateEngine {
                   lineHeight: 1.45,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_divider',
                 name: 'خط فاصل الترويسة',
                 type: ElementType.line,
@@ -309,7 +309,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF000000,
                 strokeWidthMm: 0.65,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_recipient',
                 name: 'الجهة المرسل إليها',
                 type: ElementType.text,
@@ -327,7 +327,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_subject',
                 name: 'الموضوع',
                 type: ElementType.text,
@@ -345,7 +345,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_greeting',
                 name: 'التحية الافتتاحية',
                 type: ElementType.text,
@@ -362,7 +362,7 @@ class TemplateEngine {
                   align: DocTextAlign.right,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_body',
                 name: 'متن الكتاب',
                 type: ElementType.text,
@@ -380,7 +380,7 @@ class TemplateEngine {
                   lineHeight: 1.65,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_closing',
                 name: 'العبارة الختامية',
                 type: ElementType.text,
@@ -397,7 +397,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_signature',
                 name: 'كتلة التوقيع والمسؤول',
                 type: ElementType.text,
@@ -415,7 +415,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_cc',
                 name: 'نسخة منه إلى',
                 type: ElementType.text,
@@ -463,7 +463,7 @@ class TemplateEngine {
             id: 'page_1',
             name: 'صفحة 1',
             elements: [
-              const DocElement(
+              DocElement(
                 id: 'el_en_header',
                 name: 'الترويسة الإنجليزية',
                 type: ElementType.text,
@@ -483,7 +483,7 @@ class TemplateEngine {
                   lineHeight: 1.4,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_center_seal',
                 name: 'شعار الجمهورية',
                 type: ElementType.shape,
@@ -497,7 +497,7 @@ class TemplateEngine {
                 fillColorValue: 0x10000000,
                 text: 'العراق',
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_ar_header',
                 name: 'الترويسة العربية والعدد والتاريخ',
                 type: ElementType.text,
@@ -516,7 +516,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_div',
                 name: 'الخط الفاصل',
                 type: ElementType.line,
@@ -528,7 +528,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF263238,
                 strokeWidthMm: 0.45,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_to',
                 name: 'الجهة المرسل إليها',
                 type: ElementType.text,
@@ -545,7 +545,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_subj',
                 name: 'الموضوع',
                 type: ElementType.text,
@@ -563,7 +563,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_greet',
                 name: 'التحية',
                 type: ElementType.text,
@@ -581,7 +581,7 @@ class TemplateEngine {
                   align: DocTextAlign.right,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_body',
                 name: 'متن الكتاب',
                 type: ElementType.text,
@@ -599,7 +599,7 @@ class TemplateEngine {
                   lineHeight: 1.7,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_closing',
                 name: 'الختام',
                 type: ElementType.text,
@@ -616,7 +616,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_attachments',
                 name: 'المرفقات',
                 type: ElementType.text,
@@ -632,7 +632,7 @@ class TemplateEngine {
                   align: DocTextAlign.right,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_sig',
                 name: 'التوقيع',
                 type: ElementType.text,
@@ -650,7 +650,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_cc',
                 name: 'صورة ضوئية عنه إلى',
                 type: ElementType.text,
@@ -698,7 +698,7 @@ class TemplateEngine {
             id: 'page_1',
             name: 'صفحة 1',
             elements: [
-              const DocElement(
+              DocElement(
                 id: 'el_frame',
                 name: 'إطار مزدوج',
                 type: ElementType.shape,
@@ -711,7 +711,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF1B3B2B,
                 strokeWidthMm: 0.7,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_kurdish_header',
                 name: 'الترويسة الكردية والعدد والتاريخ',
                 type: ElementType.text,
@@ -730,7 +730,7 @@ class TemplateEngine {
                   lineHeight: 1.45,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_council_seal',
                 name: 'شعار مجلس النواب',
                 type: ElementType.shape,
@@ -744,7 +744,7 @@ class TemplateEngine {
                 fillColorValue: 0x151B5E20,
                 text: 'مجلس النواب',
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_arabic_header',
                 name: 'الترويسة العربية',
                 type: ElementType.text,
@@ -762,7 +762,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_div',
                 name: 'فاصل الترويسة',
                 type: ElementType.line,
@@ -774,7 +774,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF1B3B2B,
                 strokeWidthMm: 0.5,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_recipient',
                 name: 'المخاطب',
                 type: ElementType.text,
@@ -792,7 +792,7 @@ class TemplateEngine {
                   align: DocTextAlign.right,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_subject',
                 name: 'الموضوع',
                 type: ElementType.text,
@@ -809,7 +809,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_body',
                 name: 'متن الكتاب',
                 type: ElementType.text,
@@ -827,7 +827,7 @@ class TemplateEngine {
                   lineHeight: 1.7,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_closing',
                 name: 'العبارة الختامية',
                 type: ElementType.text,
@@ -844,7 +844,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_attachments',
                 name: 'المرفقات',
                 type: ElementType.text,
@@ -862,7 +862,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_sig',
                 name: 'توقيع النائب',
                 type: ElementType.text,
@@ -880,7 +880,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_footer_line',
                 name: 'خط التذييل',
                 type: ElementType.line,
@@ -892,7 +892,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF1B3B2B,
                 strokeWidthMm: 0.4,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_footer',
                 name: 'تذييل البريد الإلكتروني',
                 type: ElementType.text,
@@ -940,7 +940,7 @@ class TemplateEngine {
             id: 'page_1',
             name: 'صفحة 1',
             elements: [
-              const DocElement(
+              DocElement(
                 id: 'el_top_banner',
                 name: 'الشريط العلوي الزخرفي',
                 type: ElementType.shape,
@@ -953,7 +953,7 @@ class TemplateEngine {
                 fillColorValue: 0xFF2E7D32,
                 strokeColorValue: 0xFF1B5E20,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_logo',
                 name: 'شعار المديرية',
                 type: ElementType.shape,
@@ -968,7 +968,7 @@ class TemplateEngine {
                 strokeWidthMm: 0.8,
                 text: 'الشعار',
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_header',
                 name: 'ترويسة المديرية',
                 type: ElementType.text,
@@ -987,7 +987,7 @@ class TemplateEngine {
                   lineHeight: 1.45,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_meta',
                 name: 'العدد والتاريخ',
                 type: ElementType.text,
@@ -1004,7 +1004,7 @@ class TemplateEngine {
                   align: DocTextAlign.right,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_div',
                 name: 'الخط الفاصل الأخضر',
                 type: ElementType.line,
@@ -1016,7 +1016,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF2E7D32,
                 strokeWidthMm: 0.7,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_title',
                 name: 'عنوان الأمر الإداري',
                 type: ElementType.text,
@@ -1034,7 +1034,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_body',
                 name: 'نص الأمر الإداري',
                 type: ElementType.text,
@@ -1052,7 +1052,7 @@ class TemplateEngine {
                   lineHeight: 1.7,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_sig',
                 name: 'توقيع المدير العام',
                 type: ElementType.text,
@@ -1070,7 +1070,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_cc',
                 name: 'نسخة منه إلى',
                 type: ElementType.text,
@@ -1088,7 +1088,7 @@ class TemplateEngine {
                   lineHeight: 1.55,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_bottom_banner',
                 name: 'الشريط السفلي الزخرفي',
                 type: ElementType.shape,
@@ -1131,7 +1131,7 @@ class TemplateEngine {
             id: 'page_1',
             name: 'صفحة 1',
             elements: [
-              const DocElement(
+              DocElement(
                 id: 'el_frame',
                 name: 'إطار أزرق مزدوج',
                 type: ElementType.shape,
@@ -1144,7 +1144,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF1A237E,
                 strokeWidthMm: 0.7,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_basmalah',
                 name: 'البسملة',
                 type: ElementType.text,
@@ -1162,7 +1162,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_right',
                 name: 'ترويسة الوزارة',
                 type: ElementType.text,
@@ -1179,7 +1179,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_left',
                 name: 'المديرية والمدرسة والعدد',
                 type: ElementType.text,
@@ -1198,7 +1198,7 @@ class TemplateEngine {
                   lineHeight: 1.45,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_div',
                 name: 'خط الترويسة',
                 type: ElementType.line,
@@ -1210,7 +1210,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF1A237E,
                 strokeWidthMm: 0.5,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_photo_box',
                 name: 'مربع صورة الطالب',
                 type: ElementType.shape,
@@ -1224,7 +1224,7 @@ class TemplateEngine {
                 strokeWidthMm: 0.4,
                 fillColorValue: 0xFFF9F9F9,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_to',
                 name: 'إلى',
                 type: ElementType.text,
@@ -1241,7 +1241,7 @@ class TemplateEngine {
                   align: DocTextAlign.right,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_subject',
                 name: 'الموضوع',
                 type: ElementType.text,
@@ -1258,7 +1258,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_intro',
                 name: 'نص القبول',
                 type: ElementType.text,
@@ -1277,7 +1277,7 @@ class TemplateEngine {
                   lineHeight: 1.65,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_table',
                 name: 'جدول المراحل الدراسية',
                 type: ElementType.table,
@@ -1300,7 +1300,7 @@ class TemplateEngine {
                   ['', '', '', '', 'السادس', '٦'],
                 ],
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_closing_note',
                 name: 'نص التزويد',
                 type: ElementType.text,
@@ -1319,7 +1319,7 @@ class TemplateEngine {
                   lineHeight: 1.6,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_principal',
                 name: 'توقيع مدير المدرسة',
                 type: ElementType.text,
@@ -1366,7 +1366,7 @@ class TemplateEngine {
             id: 'page_1',
             name: 'صفحة 1',
             elements: [
-              const DocElement(
+              DocElement(
                 id: 'el_frame',
                 name: 'إطار الصفحة',
                 type: ElementType.shape,
@@ -1379,7 +1379,7 @@ class TemplateEngine {
                 strokeColorValue: 0xFF000000,
                 strokeWidthMm: 0.5,
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_en',
                 name: 'الترويسة الإنجليزية',
                 type: ElementType.text,
@@ -1396,7 +1396,7 @@ class TemplateEngine {
                   isRtl: false,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_ar',
                 name: 'الترويسة العربية',
                 type: ElementType.text,
@@ -1413,7 +1413,7 @@ class TemplateEngine {
                   align: DocTextAlign.center,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_title',
                 name: 'عنوان جدول الأعمال',
                 type: ElementType.text,
@@ -1432,7 +1432,7 @@ class TemplateEngine {
                   lineHeight: 1.5,
                 ),
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_agenda_table',
                 name: 'جدول محاور الاجتماع',
                 type: ElementType.table,
@@ -1454,7 +1454,7 @@ class TemplateEngine {
                   ['مناقشة عامة وما يستجد من أعمال ... (٢٠) د', '٥'],
                 ],
               ),
-              const DocElement(
+              DocElement(
                 id: 'el_note',
                 name: 'ملاحظة موعد الاجتماع',
                 type: ElementType.text,
