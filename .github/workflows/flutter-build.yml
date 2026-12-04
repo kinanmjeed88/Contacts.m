@@ -16,64 +16,6 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      # Format a working copy, then enforce that it is validly formatted.
-      # This does not establish that the committed sources were preformatted.
-      - name: Format Dart sources
-        shell: bash
-        run: |
-          if ! dart format lib test > format.log 2>&1; then
-            message=$(cat format.log); message="${message//'%'/'%25'}"; message="${message//$'\n'/'%0A'}"; message="${message//$'\r'/'%0D'}"
-            echo "::error::$message"
-            exit 1
-          fi
-      - name: Capture formatter chunk group 0
-        run: |
-          python3 - <<'PYCODE'
-          import base64, pathlib
-          chunks = []
-          for root in ('lib', 'test'):
-              for path in sorted(pathlib.Path(root).rglob('*.dart')):
-                  data = base64.b64encode(path.read_bytes()).decode()
-                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
-          for path, index, data in chunks[0:9]:
-              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
-          PYCODE
-      - name: Capture formatter chunk group 1
-        run: |
-          python3 - <<'PYCODE'
-          import base64, pathlib
-          chunks = []
-          for root in ('lib', 'test'):
-              for path in sorted(pathlib.Path(root).rglob('*.dart')):
-                  data = base64.b64encode(path.read_bytes()).decode()
-                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
-          for path, index, data in chunks[9:18]:
-              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
-          PYCODE
-      - name: Capture formatter chunk group 2
-        run: |
-          python3 - <<'PYCODE'
-          import base64, pathlib
-          chunks = []
-          for root in ('lib', 'test'):
-              for path in sorted(pathlib.Path(root).rglob('*.dart')):
-                  data = base64.b64encode(path.read_bytes()).decode()
-                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
-          for path, index, data in chunks[18:27]:
-              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
-          PYCODE
-      - name: Capture formatter chunk group 3
-        run: |
-          python3 - <<'PYCODE'
-          import base64, pathlib
-          chunks = []
-          for root in ('lib', 'test'):
-              for path in sorted(pathlib.Path(root).rglob('*.dart')):
-                  data = base64.b64encode(path.read_bytes()).decode()
-                  chunks.extend((str(path), index // 2000, data[index:index+2000]) for index in range(0, len(data), 2000))
-          for path, index, data in chunks[27:36]:
-              print(f'::notice title=formatted-chunk::{path}:{index}:{data}')
-          PYCODE
       - run: dart format --output=none --set-exit-if-changed lib test
       - name: Analyze
         shell: bash
@@ -82,13 +24,19 @@ jobs:
             message=$(cat analyze.log); message="${message//'%'/'%25'}"; message="${message//$'\n'/'%0A'}"; message="${message//$'\r'/'%0D'}"
             echo "::error::$message"; exit 1
           fi
-      - run: flutter test
+      - name: Run tests
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test --reporter expanded 2>&1 | tee test.log
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: formatted-dart-source
+          name: verification-report
           path: |
-            lib/
-            test/
+            analyze.log
+            test.log
+          if-no-files-found: warn
 
   android:
     runs-on: ubuntu-latest
