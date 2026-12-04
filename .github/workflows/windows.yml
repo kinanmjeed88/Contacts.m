@@ -47,18 +47,33 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Cache Electron & electron-builder binaries
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: win-electron-${{ hashFiles('package-lock.json', 'electron-builder.yml') }}
+
       - name: Verify (typecheck + lint + tests)
         run: npm run verify
 
       - name: Build Windows NSIS installer + portable (Electron Fuses hardened)
         shell: pwsh
         run: |
-          npm run desktop:build:win *>&1 | Tee-Object -FilePath build-win.log
+          # Run via cmd so native stderr never trips PowerShell's $ErrorActionPreference='stop'.
+          cmd /c "npm run desktop:build:win > build-win.log 2>&1"
           $code = $LASTEXITCODE
+          Get-Content build-win.log -Tail 40
           if ($code -ne 0) {
-            "## Windows build failed — last 120 log lines`n``````text" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8
-            (Get-Content build-win.log -Tail 120) -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
-            "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            $summary = @"
+## Windows build failed (exit $code) — last 150 log lines
+
+``````text
+$((Get-Content build-win.log -Tail 150) -join "`n")
+``````
+"@
+            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8
             exit $code
           }
 
