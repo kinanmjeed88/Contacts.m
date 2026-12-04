@@ -157,7 +157,8 @@ class DocumentController extends ChangeNotifier {
     if (!additive) {
       _selectedIds.clear();
     }
-    final target = activePage.elements.where((e) => e.id == id).firstOrNull;
+    final matches = activePage.elements.where((e) => e.id == id);
+    final target = matches.isEmpty ? null : matches.first;
     if (target != null && target.groupId != null) {
       for (final e in activePage.elements) {
         if (e.groupId == target.groupId) {
@@ -180,7 +181,8 @@ class DocumentController extends ChangeNotifier {
   }
 
   void startEditingText(String id) {
-    final el = activePage.elements.where((e) => e.id == id).firstOrNull;
+    final matches = activePage.elements.where((e) => e.id == id);
+    final el = matches.isEmpty ? null : matches.first;
     if (el == null || el.locked || el.type != ElementType.text) return;
     _selectedIds
       ..clear()

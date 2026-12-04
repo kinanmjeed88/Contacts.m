@@ -243,7 +243,8 @@ class ProjectRepository {
       return false; // Prevent deleting asset referenced in existing projects
     }
     final all = await listAssets();
-    final target = all.where((e) => e.id == assetId).firstOrNull;
+    final matches = all.where((e) => e.id == assetId);
+    final target = matches.isEmpty ? null : matches.first;
     if (target != null && !target.isBundled) {
       final f = File(target.filePath);
       if (await f.exists()) await f.delete();

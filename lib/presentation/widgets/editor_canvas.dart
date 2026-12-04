@@ -46,11 +46,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
     final pageW = page.widthMm * pxPerMm;
     final pageH = page.heightMm * pxPerMm;
 
-    final editingEl = ctrl.editingElementId == null
-        ? null
-        : page.elements
-            .where((e) => e.id == ctrl.editingElementId)
-            .firstOrNull;
+    final editingMatches = ctrl.editingElementId == null
+        ? const <DocElement>[]
+        : page.elements.where((e) => e.id == ctrl.editingElementId);
+    final editingEl = editingMatches.isEmpty ? null : editingMatches.first;
     _syncInlineController(editingEl);
 
     return Container(
@@ -231,9 +230,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
         },
         onPanEnd: (_) {
           if (el.locked || !ctrl.snapToGrid) return;
-          final current = ctrl.activePage.elements
-              .where((e) => e.id == el.id)
-              .firstOrNull;
+          final currentMatches =
+              ctrl.activePage.elements.where((e) => e.id == el.id);
+          final current =
+              currentMatches.isEmpty ? null : currentMatches.first;
           if (current != null) {
             ctrl.updateElement(
               current.copyWith(
