@@ -132,11 +132,19 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.account_balance_outlined, color: AppTheme.accentGold),
-            SizedBox(width: 10),
-            Flexible(
+            ClipRRect(
+              borderRadius: BorderRadius.circular(8),
+              child: Image.asset(
+                'assets/icon/app_icon.png',
+                width: 32,
+                height: 32,
+                fit: BoxFit.cover,
+              ),
+            ),
+            const SizedBox(width: 10),
+            const Flexible(
               child: Text(
                 AppConstants.appNameAr,
                 overflow: TextOverflow.ellipsis,
@@ -608,32 +616,40 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildSettingsSection() {
     return ListView(
       padding: const EdgeInsets.all(20),
-      children: const [
-        Text(
+      children: [
+        const Text(
           'إعدادات التطبيق',
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
-        SizedBox(height: 12),
+        const SizedBox(height: 12),
         Card(
           child: Column(
             children: [
               ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text(AppConstants.appNameAr),
-                subtitle: Text(
+                leading: ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.asset(
+                    'assets/icon/app_icon.png',
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                  ),
+                ),
+                title: const Text(AppConstants.appNameAr),
+                subtitle: const Text(
                   'الإصدار ${AppConstants.version} • معرف التطبيق: ${AppConstants.applicationId}',
                 ),
               ),
-              Divider(height: 1),
-              ListTile(
+              const Divider(height: 1),
+              const ListTile(
                 leading: Icon(Icons.offline_bolt_outlined),
                 title: Text('العمل دون اتصال بالإنترنت'),
                 subtitle: Text(
                   'جميع وظائف التحرير والحفظ والقوالب والتصدير تعمل محلياً بالكامل.',
                 ),
               ),
-              Divider(height: 1),
-              ListTile(
+              const Divider(height: 1),
+              const ListTile(
                 leading: Icon(Icons.straighten_outlined),
                 title: Text('معيار الصفحة الافتراضي'),
                 subtitle: Text('A4 (210 × 297 ملم) بوحدات قياس منطقية مستقلة عن الشاشة.'),
