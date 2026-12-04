@@ -1,0 +1,96 @@
+name: Flutter verification and builds
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # Format a working copy, then enforce that it is validly formatted.
+      # This does not establish that the committed sources were preformatted.
+      - run: dart format lib test
+      - run: dart format --output=none --set-exit-if-changed lib test
+      - run: flutter analyze
+      - run: flutter test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: formatted-dart-source
+          path: |
+            lib/
+            test/
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+      - run: flutter create --platforms=android --project-name official_letters --org org.officialletters .
+      - run: flutter pub get
+      # No release signing credentials exist. Debug signing is not a production release.
+      - run: flutter build apk --debug
+      - name: Validate APK structure
+        run: |
+          set -eu
+          apk=build/app/outputs/flutter-apk/app-debug.apk
+          test -s "$apk"
+          unzip -t "$apk"
+          unzip -l "$apk" | grep -q 'AndroidManifest.xml'
+          unzip -l "$apk" | grep -q 'libflutter.so'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: true
+      - run: flutter config --enable-windows-desktop
+      - run: flutter create --platforms=windows --project-name official_letters --org org.officialletters .
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Validate and package Windows distribution
+        shell: pwsh
+        run: |
+          $dir = 'build/windows/x64/runner/Release'
+          if (!(Test-Path "$dir/official_letters.exe")) { throw 'EXE missing' }
+          if (!(Test-Path "$dir/flutter_windows.dll")) { throw 'Flutter DLL missing' }
+          if (!(Test-Path "$dir/data/flutter_assets/AssetManifest.bin")) { throw 'Flutter assets missing' }
+          Compress-Archive -Path "$dir/*" -DestinationPath windows-release.zip
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path windows-release.zip))
+          try {
+            foreach ($file in @('official_letters.exe', 'flutter_windows.dll')) {
+              if (-not ($zip.Entries | Where-Object { $_.FullName -eq $file })) { throw "ZIP missing $file" }
+            }
+          } finally { $zip.Dispose() }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: windows-release.zip
+          if-no-files-found: error

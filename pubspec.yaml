@@ -1,0 +1,40 @@
+name: official_letters
+publish_to: none
+description: Arabic official document editor
+version: 0.1.0+1
+environment:
+  sdk: '>=3.3.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+  assets:
+    - IMG_20261204_141835_912.jpg
+    - IMG_20261204_141836_194.jpg
+    - IMG_20261204_141836_299.jpg
+    - IMG_20261204_141836_414.jpg
+    - IMG_20261204_141836_484.jpg
+    - IMG_20261204_141836_656.jpg
+    - IMG_20261204_141850_150.jpg
+    - IMG_20261204_141850_271.jpg
+    - IMG_20261204_141850_311.jpg
+    - IMG_20261204_141850_428.jpg
+    - IMG_20261204_141850_471.jpg
+    - IMG_20261204_141850_497.jpg
+    - IMG_20261204_141850_739.jpg
+    - IMG_20261204_141850_930.jpg
+    - IMG_20261204_141850_956.jpg
+    - IMG_20261204_141851_060.jpg
+    - IMG_20261204_141855_628.jpg
+    - IMG_20261204_141856_128.jpg
+    - IMG_20261204_141856_186.jpg
+    - IMG_20261204_141856_226.jpg
+    - IMG_20261204_141856_245.jpg
+    - IMG_20261204_141856_355.jpg
+    - IMG_20261204_141856_380.jpg
