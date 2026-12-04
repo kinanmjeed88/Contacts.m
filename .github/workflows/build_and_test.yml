@@ -108,7 +108,7 @@ jobs:
         run: flutter pub get
 
       - name: Generate Windows App Launcher Icon
-        run: dart run flutter_launcher_icons
+        run: dart run flutter_launcher_icons -f flutter_launcher_icons_windows.yaml
 
       - name: Run Flutter Analyze
         run: flutter analyze
