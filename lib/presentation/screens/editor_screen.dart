@@ -280,11 +280,11 @@ class _EditorScreenState extends State<EditorScreen> {
           const Divider(height: 1),
 
           // Contextual Top Text Formatting Bar — appears ONLY when a text element is selected
-          if (_controller.singleSelected != null &&
-              _controller.singleSelected!.type == ElementType.text) ...[
+          if (_controller.primarySelectedElement != null &&
+              _controller.primarySelectedElement!.type == ElementType.text) ...[
             TextFormattingToolbar(
               controller: _controller,
-              element: _controller.singleSelected!,
+              element: _controller.primarySelectedElement!,
             ),
             const Divider(height: 1),
           ],
