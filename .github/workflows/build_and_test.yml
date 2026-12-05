@@ -2,6 +2,7 @@ name: Kutub Studio CI - Test, Android APK & Windows Release
 
 on:
   push:
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -148,3 +149,35 @@ jobs:
           name: kutub-studio-windows-zip
           path: kutub-studio-windows-release.zip
           if-no-files-found: error
+
+  publish_demo_pages:
+    name: Publish interactive demos to GitHub Pages
+    if: github.ref == 'refs/heads/searchidf' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arena/44a9b3ab-contacts-m'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Stage demo site
+        run: |
+          mkdir -p _site
+          cp -R demo/. _site/
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

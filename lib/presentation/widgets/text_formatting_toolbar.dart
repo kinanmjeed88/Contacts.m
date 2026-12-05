@@ -24,9 +24,10 @@ class TextFormattingToolbar extends StatelessWidget {
         ? s.fontFamily
         : AppConstants.availableFonts.first;
 
+    final colors = context.appColors;
     return Container(
       height: 48,
-      color: const Color(0xFFF0F4FA),
+      color: colors.toolbar,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: ListView(
         scrollDirection: Axis.horizontal,
@@ -63,7 +64,7 @@ class TextFormattingToolbar extends StatelessWidget {
               child: DropdownButton<String>(
                 value: currentFont,
                 isDense: true,
-                style: const TextStyle(fontSize: 12, color: Colors.black87),
+                style: TextStyle(fontSize: 12, color: colors.primary),
                 items: AppConstants.availableFonts
                     .map(
                       (f) => DropdownMenuItem<String>(
@@ -266,17 +267,24 @@ class TextFormattingToolbar extends StatelessWidget {
     required bool active,
     required VoidCallback onTap,
   }) {
-    return IconButton(
-      icon: Icon(
-        icon,
-        size: 18,
-        color: active ? AppTheme.primaryNavy : Colors.black54,
-      ),
-      style: IconButton.styleFrom(
-        backgroundColor: active ? const Color(0x220F2744) : Colors.transparent,
-      ),
-      tooltip: tooltip,
-      onPressed: onTap,
+    return Builder(
+      builder: (context) {
+        final colors = context.appColors;
+        return IconButton(
+          icon: Icon(
+            icon,
+            size: 18,
+            color: active ? colors.primary : colors.secondaryText,
+          ),
+          style: IconButton.styleFrom(
+            backgroundColor: active
+                ? colors.primary.withValues(alpha: 0.13)
+                : Colors.transparent,
+          ),
+          tooltip: tooltip,
+          onPressed: onTap,
+        );
+      },
     );
   }
 }

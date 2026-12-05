@@ -35,8 +35,9 @@ class _InspectorPanelState extends State<InspectorPanel> {
     return AnimatedBuilder(
       animation: widget.controller,
       builder: (context, _) {
+        final colors = context.appColors;
         return Material(
-          color: Colors.white,
+          color: colors.surface,
           child: Column(
             children: [
               Row(
@@ -50,7 +51,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                           border: Border(
                             bottom: BorderSide(
                               color: _activeTab == 0
-                                  ? AppTheme.primaryNavy
+                                  ? colors.primary
                                   : Colors.transparent,
                               width: 2.5,
                             ),
@@ -63,8 +64,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
                               Icons.tune,
                               size: 16,
                               color: _activeTab == 0
-                                  ? AppTheme.primaryNavy
-                                  : Colors.black54,
+                                  ? colors.primary
+                                  : colors.secondaryText,
                             ),
                             const SizedBox(width: 6),
                             Text(
@@ -72,8 +73,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: _activeTab == 0
-                                    ? AppTheme.primaryNavy
-                                    : Colors.black54,
+                                    ? colors.primary
+                                    : colors.secondaryText,
                               ),
                             ),
                           ],
@@ -90,7 +91,7 @@ class _InspectorPanelState extends State<InspectorPanel> {
                           border: Border(
                             bottom: BorderSide(
                               color: _activeTab == 1
-                                  ? AppTheme.primaryNavy
+                                  ? colors.primary
                                   : Colors.transparent,
                               width: 2.5,
                             ),
@@ -103,8 +104,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
                               Icons.layers_outlined,
                               size: 16,
                               color: _activeTab == 1
-                                  ? AppTheme.primaryNavy
-                                  : Colors.black54,
+                                  ? colors.primary
+                                  : colors.secondaryText,
                             ),
                             const SizedBox(width: 6),
                             Text(
@@ -112,8 +113,8 @@ class _InspectorPanelState extends State<InspectorPanel> {
                               style: TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: _activeTab == 1
-                                    ? AppTheme.primaryNavy
-                                    : Colors.black54,
+                                    ? colors.primary
+                                    : colors.secondaryText,
                               ),
                             ),
                           ],

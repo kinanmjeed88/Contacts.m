@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/rendering/document_renderer.dart';
 
@@ -14,6 +15,7 @@ class DocumentPreviewWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return LayoutBuilder(
       builder: (context, constraints) {
         final availW = maxWidth ?? constraints.maxWidth;
@@ -41,7 +43,7 @@ class DocumentPreviewWidget extends StatelessWidget {
                   offset: Offset(0, 2),
                 ),
               ],
-              border: Border.all(color: const Color(0xFFCFD8DC), width: 0.6),
+              border: Border.all(color: colors.border, width: 0.6),
             ),
             child: CustomPaint(
               size: Size(w, h),

@@ -1,11 +1,24 @@
 import 'package:flutter/material.dart';
 import '../../domain/document_models.dart';
+import '../../core/theme.dart';
 import '../../engine/document/document_controller.dart';
 
 class LayersPanel extends StatelessWidget {
   final DocumentController controller;
 
-  const LayersPanel({super.key, required this.controller});
+  /// When set, the panel is rendered inside a scrollable sheet and must size
+  /// itself to its content instead of expanding to the parent height.
+  final bool shrinkWrap;
+
+  /// Called after an element is selected (used to close mobile sheets).
+  final VoidCallback? onElementSelected;
+
+  const LayersPanel({
+    super.key,
+    required this.controller,
+    this.shrinkWrap = false,
+    this.onElementSelected,
+  });
 
   IconData _iconForType(ElementType type) {
     switch (type) {
@@ -19,6 +32,8 @@ class LayersPanel extends StatelessWidget {
         return Icons.horizontal_rule;
       case ElementType.table:
         return Icons.table_chart_outlined;
+      case ElementType.frame:
+        return Icons.filter_none;
       case ElementType.group:
         return Icons.workspaces_outline;
       case ElementType.background:
@@ -29,8 +44,10 @@ class LayersPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final elements = controller.activePage.sortedElements.reversed.toList();
+    final colors = context.appColors;
 
     return Column(
+      mainAxisSize: shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
@@ -56,16 +73,23 @@ class LayersPanel extends StatelessWidget {
                   ),
                 )
               : ListView.builder(
+                  shrinkWrap: shrinkWrap,
+                  physics: shrinkWrap
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
                   itemCount: elements.length,
                   itemBuilder: (context, index) {
                     final el = elements[index];
                     final selected = controller.selectedIds.contains(el.id);
                     return Material(
                       color: selected
-                          ? const Color(0x1A0F2744)
+                          ? colors.primary.withValues(alpha: 0.1)
                           : Colors.transparent,
                       child: InkWell(
-                        onTap: () => controller.selectElement(el.id),
+                        onTap: () {
+                          controller.selectElement(el.id);
+                          onElementSelected?.call();
+                        },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -77,8 +101,8 @@ class LayersPanel extends StatelessWidget {
                                 _iconForType(el.type),
                                 size: 16,
                                 color: selected
-                                    ? const Color(0xFF0F2744)
-                                    : Colors.black54,
+                                    ? colors.primary
+                                    : colors.secondaryText,
                               ),
                               const SizedBox(width: 6),
                               Expanded(
@@ -92,8 +116,10 @@ class LayersPanel extends StatelessWidget {
                                         ? FontWeight.bold
                                         : FontWeight.normal,
                                     color: el.visible
-                                        ? Colors.black87
-                                        : Colors.grey,
+                                        ? Theme.of(context)
+                                            .colorScheme
+                                            .onSurface
+                                        : colors.secondaryText,
                                   ),
                                 ),
                               ),

@@ -7,6 +7,7 @@ import 'package:kutub_studio/engine/templates/template_engine.dart';
 import 'package:kutub_studio/main.dart';
 import 'package:kutub_studio/presentation/screens/editor_screen.dart';
 import 'package:kutub_studio/presentation/widgets/document_preview.dart';
+import 'package:kutub_studio/presentation/widgets/element_properties_toolbar.dart';
 import 'package:kutub_studio/presentation/widgets/text_formatting_toolbar.dart';
 
 void main() {
@@ -35,7 +36,18 @@ void main() {
       await tester.pump();
 
       expect(find.text('استوديو الكتب الرسمية'), findsOneWidget);
-      expect(find.text('كتاب رسمي جديد'), findsOneWidget);
+      // Requirement 1/2: the header no longer hosts a launcher icon nor a
+      // "new book" button — only the floating action button does.
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+      expect(find.byTooltip('كتاب رسمي جديد'), findsOneWidget);
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byType(Image),
+        ),
+        findsNothing,
+      );
       // Reference image gallery must be completely removed
       expect(find.textContaining('الصور المرجعية'), findsNothing);
       expect(find.textContaining('تصميم من صورة مرجعية'), findsNothing);
@@ -84,10 +96,12 @@ void main() {
       expect(find.byType(TextFormattingToolbar), findsOneWidget);
       expect(find.byTooltip('تراجع (Undo)'), findsOneWidget);
 
-      // Adding a line element selects a non-text element => toolbar must hide
+      // Requirement 5: selecting a non-text element shows its own properties
+      // strip in the header instead of the text toolbar.
       await tester.tap(find.text('خط فاصل'));
       await tester.pump();
       expect(find.byType(TextFormattingToolbar), findsNothing);
+      expect(find.byType(ElementPropertiesToolbar), findsOneWidget);
 
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
