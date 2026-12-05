@@ -48,6 +48,18 @@ class _EditorCanvasState extends State<EditorCanvas> {
   bool _manipulating = false;
   Offset? _lastDoubleTapLocal;
 
+  // Element moving & handle resizing are driven by raw pointer deltas rather
+  // than PanGestureRecognizer: InteractiveViewer always attaches an internal
+  // ScaleGestureRecognizer even when panEnabled/scaleEnabled are false, which
+  // competes in the gesture arena and swallows short element drags.
+  int? _bodyDragPointer;
+  String? _bodyDragElementId;
+  Offset _bodyDragAccum = Offset.zero;
+  bool _bodyDragStarted = false;
+  bool _suppressTapAfterDrag = false;
+  int? _resizePointer;
+  String? _resizeElementId;
+
   String? _lastEditingId;
   String? _lastCellKey;
 
@@ -58,10 +70,25 @@ class _EditorCanvasState extends State<EditorCanvas> {
   void initState() {
     super.initState();
     _viewController.addListener(_onViewTransformChanged);
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant EditorCanvas oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _viewController.removeListener(_onViewTransformChanged);
     _viewController.dispose();
     _inlineTextController.dispose();
@@ -216,8 +243,44 @@ class _EditorCanvasState extends State<EditorCanvas> {
       _multiPrevSpan = span > 0 ? span : 1.0;
       // A second finger means the user wants to move/zoom the page, not drag
       // the element under the first finger.
+      _bodyDragPointer = null;
+      _bodyDragElementId = null;
+      _bodyDragStarted = false;
+      _resizePointer = null;
+      _resizeElementId = null;
       if (_manipulating) setState(() => _manipulating = false);
     }
+  }
+
+  void _finishBodyDrag(
+    PointerEvent event,
+    DocumentController ctrl, {
+    required bool snap,
+  }) {
+    if (event.pointer != _bodyDragPointer) return;
+    final didDrag = _bodyDragStarted;
+    _bodyDragPointer = null;
+    _bodyDragElementId = null;
+    _bodyDragStarted = false;
+    if (didDrag) {
+      _suppressTapAfterDrag = true;
+      _endManipulation();
+      if (snap) _snapSelectedPosition(ctrl);
+    }
+  }
+
+  void _finishResize(
+    PointerEvent event,
+    DocumentController ctrl,
+    Set<ResizeEdge> edges, {
+    required bool snap,
+  }) {
+    if (event.pointer != _resizePointer) return;
+    final id = _resizeElementId;
+    _resizePointer = null;
+    _resizeElementId = null;
+    _endManipulation();
+    if (snap && id != null) _snapResizedEdges(ctrl, id, edges);
   }
 
   void _handlePointerMove(PointerMoveEvent event, bool viewerActive) {
@@ -503,11 +566,12 @@ class _EditorCanvasState extends State<EditorCanvas> {
                         child: ClipRect(
                           // A single stable InteractiveViewer subtree is kept
                           // at all times so inline text/cell editors never lose
-                          // focus when locking the page. When locked, both pan
-                          // and scale recognizers are disabled (zero gesture
-                          // claims), so dragging/resizing an element can never
-                          // move the page; our outer Listener still drives
-                          // two-finger pan/pinch via _viewController.
+                          // focus when locking the page. When locked, pan/scale
+                          // are marked unsupported so the page never moves,
+                          // while element moving & resizing run on raw Listener
+                          // pointer deltas (immune to InteractiveViewer's
+                          // internal ScaleGestureRecognizer). Our outer
+                          // Listener still drives two-finger pan/pinch.
                           child: InteractiveViewer(
                             key: const ValueKey('canvas-viewer'),
                             transformationController: _viewController,
@@ -817,11 +881,58 @@ class _EditorCanvasState extends State<EditorCanvas> {
       slop: borderSlop,
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _markElementPointerDown(),
+        onPointerDown: (event) {
+          _markElementPointerDown();
+          _suppressTapAfterDrag = false;
+          if (isPanMode ||
+              el.locked ||
+              _bodyDragPointer != null ||
+              _resizePointer != null) {
+            return;
+          }
+          _bodyDragPointer = event.pointer;
+          _bodyDragElementId = el.id;
+          _bodyDragAccum = Offset.zero;
+          _bodyDragStarted = false;
+        },
+        onPointerMove: (event) {
+          if (event.pointer != _bodyDragPointer ||
+              _bodyDragElementId != el.id) {
+            return;
+          }
+          if (el.locked ||
+              ctrl.canvasTool == CanvasTool.pan ||
+              _activePointers.length > 1) {
+            _finishBodyDrag(event, ctrl, snap: false);
+            return;
+          }
+          _bodyDragAccum += event.delta;
+          if (!_bodyDragStarted) {
+            // 3 px jitter guard so normal taps & double-taps never move an
+            // element or push an undo entry.
+            if (_bodyDragAccum.distance <= 3.0) return;
+            _bodyDragStarted = true;
+            _beginManipulation();
+            if (!ctrl.selectedIds.contains(el.id)) ctrl.selectElement(el.id);
+            ctrl.recordSnapshotForDragStart();
+          }
+          final delta = event.localDelta;
+          ctrl.moveSelectedBy(
+            delta.dx / pxPerMm,
+            delta.dy / pxPerMm,
+            recordHistory: false,
+          );
+        },
+        onPointerUp: (event) => _finishBodyDrag(event, ctrl, snap: true),
+        onPointerCancel: (event) => _finishBodyDrag(event, ctrl, snap: false),
         child: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onTapDown: (_) => _markElementPointerDown(),
           onTapUp: (details) {
+            if (_suppressTapAfterDrag) {
+              _suppressTapAfterDrag = false;
+              return;
+            }
             _endManipulation();
             if (el.type == ElementType.table && !el.locked) {
               if (!isSelected || ctrl.isEditingTableCell) {
@@ -846,6 +957,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
           },
           onDoubleTapDown: (d) => _lastDoubleTapLocal = d.localPosition,
           onDoubleTap: () {
+            if (_suppressTapAfterDrag) {
+              _suppressTapAfterDrag = false;
+              return;
+            }
             if (el.locked) return;
             if (el.type == ElementType.text) {
               ctrl.startEditingText(el.id);
@@ -855,24 +970,6 @@ class _EditorCanvasState extends State<EditorCanvas> {
               ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
             }
           },
-          onPanStart: (_) {
-            _beginManipulation();
-            if (!isSelected) ctrl.selectElement(el.id);
-            if (!el.locked) ctrl.recordSnapshotForDragStart();
-          },
-          onPanUpdate: (details) {
-            if (el.locked) return;
-            ctrl.moveSelectedBy(
-              details.delta.dx / pxPerMm,
-              details.delta.dy / pxPerMm,
-              recordHistory: false,
-            );
-          },
-          onPanEnd: (_) {
-            _endManipulation();
-            _snapSelectedPosition(ctrl);
-          },
-          onPanCancel: _endManipulation,
           child: const SizedBox.expand(),
         ),
       ),
@@ -998,49 +1095,54 @@ class _EditorCanvasState extends State<EditorCanvas> {
       bool circle = true,
     }) {
       return Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: (_) => _markElementPointerDown(),
+        behavior: HitTestBehavior.opaque,
+        onPointerDown: (event) {
+          _markElementPointerDown();
+          if (_resizePointer != null) return;
+          _resizePointer = event.pointer;
+          _resizeElementId = el.id;
+          _beginManipulation();
+          ctrl.recordSnapshotForDragStart();
+        },
+        onPointerMove: (event) {
+          if (event.pointer != _resizePointer || _resizeElementId != el.id) {
+            return;
+          }
+          if (_activePointers.length > 1) {
+            _finishResize(event, ctrl, edges, snap: false);
+            return;
+          }
+          final current = ctrl.activePage.elements
+                  .where((e) => e.id == el.id)
+                  .firstOrNull ??
+              el;
+          _applyResize(current, ctrl, edges, event.localDelta, pxPerMm);
+        },
+        onPointerUp: (event) => _finishResize(event, ctrl, edges, snap: true),
+        onPointerCancel: (event) =>
+            _finishResize(event, ctrl, edges, snap: false),
         child: MouseRegion(
           cursor: cursor,
-          child: GestureDetector(
+          child: SizedBox(
             key: ValueKey('resize-handle-${el.id}-$name'),
-            behavior: HitTestBehavior.opaque,
-            onPanStart: (_) {
-              _beginManipulation();
-              ctrl.recordSnapshotForDragStart();
-            },
-            onPanUpdate: (d) {
-              final current = ctrl.activePage.elements
-                      .where((e) => e.id == el.id)
-                      .firstOrNull ??
-                  el;
-              _applyResize(current, ctrl, edges, d.delta, pxPerMm);
-            },
-            onPanEnd: (_) {
-              _endManipulation();
-              _snapResizedEdges(ctrl, el.id, edges);
-            },
-            onPanCancel: _endManipulation,
-            child: SizedBox(
-              width: hitW,
-              height: hitH,
-              child: Center(
-                child: Container(
-                  width: visualSize,
-                  height: visualSize,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    border: Border.all(color: borderColor, width: stroke),
-                    shape: circle ? BoxShape.circle : BoxShape.rectangle,
-                    borderRadius:
-                        circle ? null : BorderRadius.circular(2 / safeScale),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: 0.18),
-                        blurRadius: 2 / safeScale,
-                      ),
-                    ],
-                  ),
+            width: hitW,
+            height: hitH,
+            child: Center(
+              child: Container(
+                width: visualSize,
+                height: visualSize,
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  border: Border.all(color: borderColor, width: stroke),
+                  shape: circle ? BoxShape.circle : BoxShape.rectangle,
+                  borderRadius:
+                      circle ? null : BorderRadius.circular(2 / safeScale),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.18),
+                      blurRadius: 2 / safeScale,
+                    ),
+                  ],
                 ),
               ),
             ),

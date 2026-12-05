@@ -16,6 +16,18 @@ import 'package:kutub_studio/presentation/screens/editor_screen.dart';
 import 'package:kutub_studio/presentation/widgets/editor_canvas.dart';
 import 'package:kutub_studio/presentation/widgets/flip_coin_theme_switch.dart';
 
+/// Yields to real-async disk/asset decoding, then advances a bounded number of
+/// fake frames. Unbounded `pumpAndSettle()` can starve real-time `rootBundle` /
+/// `instantiateImageCodec` completions when dozens of template previews mount.
+Future<void> settleWithRealIo(WidgetTester tester) async {
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
+  );
+  for (var i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 80));
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -265,12 +277,33 @@ void main() {
       await tester.pump();
 
       final moved = ctrl.activePage.elements.firstWhere((e) => e.id == el.id);
-      expect(moved.x, isNot(closeTo(resized.x, 0.01)));
+      expect(moved.x, lessThan(resized.x - 1.0));
+      expect(moved.y, greaterThan(resized.y + 1.0));
       final pageOriginAfterMove = tester.getTopLeft(paperFinder);
       expect(
         (pageOriginAfterMove - pageOriginBefore).distance,
         lessThan(0.5),
         reason: 'The page must stay completely fixed while moving an element',
+      );
+
+      // 3. Even a short 15 px drag (< 36 px touch pan slop) moves the element
+      // and still never pans the page.
+      final beforeShort = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == el.id,
+      );
+      await tester.dragFrom(
+        tester.getCenter(overlay),
+        const Offset(12, -8),
+      );
+      await tester.pump();
+      final afterShort = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == el.id,
+      );
+      expect(afterShort.x, greaterThan(beforeShort.x + 0.5));
+      expect(afterShort.y, lessThan(beforeShort.y - 0.5));
+      expect(
+        (tester.getTopLeft(paperFinder) - pageOriginBefore).distance,
+        lessThan(0.5),
       );
     });
 
@@ -325,6 +358,19 @@ void main() {
       expect(tester.widget<IconButton>(panBtn).isSelected, isTrue);
       expect(tester.widget<IconButton>(selectBtn).isSelected, isFalse);
 
+      // Hand tool genuinely pans the page when dragging anywhere on canvas.
+      final canvasCenter =
+          tester.getCenter(find.byKey(const ValueKey('editor-canvas')));
+      final paperFinder = find.byKey(const ValueKey('page-paper'));
+      final beforePan = tester.getTopLeft(paperFinder);
+      await tester.dragFrom(canvasCenter, const Offset(70, 45));
+      await tester.pump();
+      expect(
+        (tester.getTopLeft(paperFinder) - beforePan).distance,
+        greaterThan(30),
+        reason: 'Hand tool must pan the page',
+      );
+
       // Switch back via the first button -> Select mode active again.
       await tester.tap(selectBtn);
       await tester.pump();
@@ -350,15 +396,13 @@ void main() {
       });
 
       await tester.pumpWidget(KutubStudioApp(repository: repo));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 120)),
-      );
-      await tester.pump();
+      await settleWithRealIo(tester);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
 
       await tester.tap(
         find.text('النماذج الرسمية (${TemplateEngine.builtInTemplates().length})'),
       );
-      await tester.pumpAndSettle();
+      await settleWithRealIo(tester);
 
       expect(
         find.byKey(const ValueKey('ministry-filter-button')),
@@ -367,7 +411,7 @@ void main() {
       expect(find.text('وزارة الداخلية'), findsWidgets);
 
       await tester.tap(find.byKey(const ValueKey('ministry-filter-button')));
-      await tester.pumpAndSettle();
+      await settleWithRealIo(tester);
       expect(find.text('اختر الوزارة أو الجهة الرسمية'), findsOneWidget);
 
       // Search inside the ministry directory so the target row is top-most.
@@ -379,13 +423,14 @@ void main() {
         'وزارة الصحة',
       );
       await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
       await tester.tap(find.text('وزارة الصحة'));
-      await tester.pumpAndSettle();
+      await settleWithRealIo(tester);
 
       // Directorate filter chips appear for the selected ministry.
       expect(find.text('مركز الوزارة فقط'), findsOneWidget);
       await tester.tap(find.text('مركز الوزارة فقط'));
-      await tester.pumpAndSettle();
+      await settleWithRealIo(tester);
       expect(tester.takeException(), isNull);
 
       await tester.runAsync(() => tempDir!.delete(recursive: true));

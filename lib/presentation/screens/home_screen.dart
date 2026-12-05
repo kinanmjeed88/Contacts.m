@@ -194,7 +194,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           if (isWide) const VerticalDivider(width: 1),
           Expanded(
-            child: _loading
+            // Built-in templates live entirely in memory; only disk-backed
+            // sections wait for repository IO to finish.
+            child: _loading && _selectedSection != 1
                 ? const Center(child: CircularProgressIndicator())
                 : _buildCurrentSection(),
           ),
