@@ -20,11 +20,14 @@ import 'package:kutub_studio/presentation/widgets/flip_coin_theme_switch.dart';
 /// fake frames. Unbounded `pumpAndSettle()` can starve real-time `rootBundle` /
 /// `instantiateImageCodec` completions when dozens of template previews mount.
 Future<void> settleWithRealIo(WidgetTester tester) async {
-  await tester.runAsync(
-    () => Future<void>.delayed(const Duration(milliseconds: 100)),
-  );
-  for (var i = 0; i < 8; i++) {
-    await tester.pump(const Duration(milliseconds: 80));
+  // Interleave real IO yields with fake-zone microtask flushes: chained
+  // repository awaits (`exists` -> `list` -> `read`) register their next real
+  // IO step inside the fake zone when the previous continuation is pumped.
+  for (var i = 0; i < 6; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
   }
 }
 
