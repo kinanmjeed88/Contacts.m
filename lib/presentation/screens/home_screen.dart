@@ -1420,11 +1420,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 24),
-        const Align(
+        Align(
           alignment: Alignment.center,
           child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: 560),
-            child: DeveloperInfoSection(),
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: const DeveloperInfoSection(),
           ),
         ),
         const SizedBox(height: 12),
