@@ -229,12 +229,17 @@ class PropertiesPanel extends StatelessWidget {
             value: AppConstants.availableFonts.contains(el.textStyle.fontFamily)
                 ? el.textStyle.fontFamily
                 : AppConstants.availableFonts.first,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'الخط العربي'),
             items: AppConstants.availableFonts
                 .map(
                   (f) => DropdownMenuItem(
                     value: f,
-                    child: Text(AppConstants.fontLabels[f] ?? f),
+                    child: Text(
+                      AppConstants.fontLabels[f] ?? f,
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
+                    ),
                   ),
                 )
                 .toList(),
@@ -383,6 +388,7 @@ class PropertiesPanel extends StatelessWidget {
           const SizedBox(height: 6),
           DropdownButtonFormField<FrameKind>(
             value: el.frameKind,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'نوع الإطار'),
             items: FrameRenderer.gallery
                 .map(
@@ -391,6 +397,8 @@ class PropertiesPanel extends StatelessWidget {
                     child: Text(
                       FrameRenderer.labels[k] ?? k.name,
                       style: const TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                      maxLines: 1,
                     ),
                   ),
                 )
