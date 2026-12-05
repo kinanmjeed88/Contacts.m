@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../../domain/document_models.dart';
 
@@ -32,6 +32,16 @@ class DocumentController extends ChangeNotifier {
   double _zoom = 1.0;
   bool _isDirty = false;
 
+  // Table editing state — the cell opened by the floating in-place editor.
+  String? _tableEditingElementId;
+  int? _tableEditingRow;
+  int? _tableEditingCol;
+  String _tableEditingOriginalText = '';
+
+  // Clipboard used when cutting/pasting table rows & columns.
+  List<String>? _rowClipboard;
+  String? _cellClipboard;
+
   DocumentController(OfficialDocument initialDocument)
       : _document = initialDocument;
 
@@ -50,6 +60,13 @@ class DocumentController extends ChangeNotifier {
   double get gridSizeMm => _gridSizeMm;
   double get zoom => _zoom;
   bool get isDirty => _isDirty;
+
+  String? get tableEditingElementId => _tableEditingElementId;
+  int? get tableEditingRow => _tableEditingRow;
+  int? get tableEditingCol => _tableEditingCol;
+  bool get isEditingTableCell => _tableEditingElementId != null;
+  bool get hasRowClipboard => _rowClipboard != null;
+  bool get hasCellClipboard => _cellClipboard != null;
 
   DocElement? get primarySelectedElement {
     if (_selectedIds.isEmpty) return null;
@@ -188,15 +205,407 @@ class DocumentController extends ChangeNotifier {
       ..clear()
       ..add(id);
     _editingElementId = id;
+    _clearTableCellState();
     notifyListeners();
   }
 
   void stopEditingText() {
-    if (_editingElementId != null) {
+    if (_editingElementId != null || isEditingTableCell) {
       _editingElementId = null;
+      _clearTableCellState();
       notifyListeners();
     }
   }
+
+  void _clearTableCellState() {
+    _tableEditingElementId = null;
+    _tableEditingRow = null;
+    _tableEditingCol = null;
+    _tableEditingOriginalText = '';
+  }
+
+  DocElement? _elementById(String id) {
+    for (final el in activePage.elements) {
+      if (el.id == id) return el;
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------- Tables --
+
+  /// Opens the floating in-place editor for a table cell and selects the table.
+  ///
+  /// This is what makes "cell editors appear immediately" when a table is
+  /// added: [addTableElement] calls it for the top-left cell right away.
+  void startEditingTableCell(String id, int row, int col) {
+    final el = _elementById(id);
+    if (el == null || el.type != ElementType.table || el.locked) return;
+    if (row < 0 || row >= el.safeTableRows) return;
+    if (col < 0 || col >= el.safeTableCols) return;
+    _selectedIds
+      ..clear()
+      ..add(id);
+    _editingElementId = null;
+    _tableEditingElementId = id;
+    _tableEditingRow = row;
+    _tableEditingCol = col;
+    _tableEditingOriginalText = el.tableCellText(row, col);
+    notifyListeners();
+  }
+
+  void stopEditingTableCell() {
+    if (!isEditingTableCell) return;
+    stopEditingText();
+  }
+
+  /// Writes [text] into the cell and records a single undo step using the value
+  /// that existed when the editor was opened.
+  void updateTableCellText(String id, int row, int col, String text) {
+    final el = _elementById(id);
+    if (el == null) return;
+    final updated = _setCellValue(el, row, col, text);
+    updateElement(updated, recordHistory: false);
+    final auto = fitTableToContent(updated);
+    if (auto.id != updated.id ||
+        auto.width != updated.width ||
+        auto.height != updated.height) {
+      updateElement(auto, recordHistory: false);
+    }
+  }
+
+  /// Closes the cell editor and registers one undo entry for the whole edit.
+  void commitTableCellEdit() {
+    if (!isEditingTableCell) return;
+    final id = _tableEditingElementId!;
+    final row = _tableEditingRow!;
+    final col = _tableEditingCol!;
+    final original = _tableEditingOriginalText;
+    final el = _elementById(id);
+    _clearTableCellState();
+    if (el != null) {
+      final current = el.tableCellText(row, col);
+      if (current != original) {
+        // Rewind the live text to the original, snapshot, then re-apply.
+        final reverted = _setCellValue(el, row, col, original);
+        _document = _replaceElement(_document, reverted);
+        recordSnapshotForDragStart();
+        _document = _replaceElement(_document, el);
+        _isDirty = true;
+      }
+    }
+    notifyListeners();
+  }
+
+  OfficialDocument _replaceElement(OfficialDocument doc, DocElement element) {
+    final pages = List<DocPage>.from(doc.pages);
+    final page = pages[_activePageIndex];
+    pages[_activePageIndex] = page.copyWith(
+      elements: page.elements
+          .map((e) => e.id == element.id ? element : e)
+          .toList(),
+    );
+    return doc.copyWith(pages: pages);
+  }
+
+  DocElement _setCellValue(DocElement el, int row, int col, String text) {
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    final data = List<List<String>>.generate(
+      rows,
+      (r) => List<String>.generate(cols, (c) => el.tableCellText(r, c)),
+    );
+    data[row][col] = text;
+    return el.copyWith(tableData: data, tableRows: rows, tableCols: cols);
+  }
+
+  /// Inserts a row at [index] (clamped) and keeps column width factors.
+  void insertTableRow(String id, int index) {
+    final el = _elementById(id);
+    if (el == null || el.type != ElementType.table) return;
+    if (el.safeTableRows >= 60) return;
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    final data = List<List<String>>.generate(
+      rows,
+      (r) => List<String>.generate(cols, (c) => el.tableCellText(r, c)),
+    );
+    data.insert(index.clamp(0, rows), List<String>.filled(cols, ''));
+    final heights = List<double>.from(el.effectiveTableRowHeightsMm());
+    heights.insert(index.clamp(0, heights.length), heights.isEmpty ? 8 : heights.first);
+    final sum = heights.fold<double>(0, (a, b) => a + b);
+    final factors = [for (final h in heights) h / sum * heights.length];
+    final updated = el.copyWith(
+      tableRows: rows + 1,
+      tableData: data,
+      tableRowHeights: factors,
+    );
+    updateElement(updated);
+    final auto = fitTableToContent(updated);
+    if (auto.height > updated.height) {
+      updateElement(auto, recordHistory: false);
+    }
+    _editingElementId = null;
+  }
+
+  void deleteTableRow(String id, int index) {
+    final el = _elementById(id);
+    if (el == null || el.type != ElementType.table || el.safeTableRows <= 1) {
+      return;
+    }
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    final data = List<List<String>>.generate(
+      rows,
+      (r) => List<String>.generate(cols, (c) => el.tableCellText(r, c)),
+    );
+    data.removeAt(index.clamp(0, rows - 1));
+    final heights = List<double>.from(el.effectiveTableRowHeightsMm());
+    if (heights.length > 1) heights.removeAt(index.clamp(0, heights.length - 1));
+    final sum = heights.fold<double>(0, (a, b) => a + b);
+    final factors = [for (final h in heights) h / sum * heights.length];
+    final updated = el.copyWith(
+      tableRows: rows - 1,
+      tableData: data,
+      tableRowHeights: factors,
+    );
+    updateElement(updated);
+    if (_tableEditingElementId == id) {
+      _clearTableCellState();
+    }
+  }
+
+  void insertTableColumn(String id, int index) {
+    final el = _elementById(id);
+    if (el == null || el.type != ElementType.table) return;
+    if (el.safeTableCols >= 20) return;
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    final data = List<List<String>>.generate(rows, (r) {
+      final row = List<String>.generate(cols, (c) => el.tableCellText(r, c));
+      row.insert(index.clamp(0, cols), '');
+      return row;
+    });
+    final widths = List<double>.from(el.effectiveTableColWidthsMm());
+    widths.insert(index.clamp(0, widths.length), widths.isEmpty ? 30 : widths.first);
+    final sum = widths.fold<double>(0, (a, b) => a + b);
+    final factors = [for (final w in widths) w / sum * widths.length];
+    final updated = el.copyWith(
+      tableCols: cols + 1,
+      tableData: data,
+      tableColWidths: factors,
+    );
+    updateElement(updated);
+    if (_tableEditingElementId == id) {
+      _clearTableCellState();
+    }
+  }
+
+  void deleteTableColumn(String id, int index) {
+    final el = _elementById(id);
+    if (el == null || el.type != ElementType.table || el.safeTableCols <= 1) {
+      return;
+    }
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    final data = List<List<String>>.generate(rows, (r) {
+      final row = List<String>.generate(cols, (c) => el.tableCellText(r, c));
+      row.removeAt(index.clamp(0, cols - 1));
+      return row;
+    });
+    final widths = List<double>.from(el.effectiveTableColWidthsMm());
+    if (widths.length > 1) widths.removeAt(index.clamp(0, widths.length - 1));
+    final sum = widths.fold<double>(0, (a, b) => a + b);
+    final factors = [for (final w in widths) w / sum * widths.length];
+    final updated = el.copyWith(
+      tableCols: cols - 1,
+      tableData: data,
+      tableColWidths: factors,
+    );
+    updateElement(updated);
+    if (_tableEditingElementId == id) {
+      _clearTableCellState();
+    }
+  }
+
+  void copyTableRow(String id, int index) {
+    final el = _elementById(id);
+    if (el == null) return;
+    _rowClipboard = List<String>.generate(
+      el.safeTableCols,
+      (c) => el.tableCellText(index, c),
+    );
+    notifyListeners();
+  }
+
+  void pasteTableRow(String id, int index) {
+    final el = _elementById(id);
+    final row = _rowClipboard;
+    if (el == null || row == null) return;
+    final data = List<List<String>>.generate(
+      el.safeTableRows,
+      (r) => List<String>.generate(
+        el.safeTableCols,
+        (c) => r == index ? (c < row.length ? row[c] : '') : el.tableCellText(r, c),
+      ),
+    );
+    updateElement(el.copyWith(tableData: data));
+  }
+
+  void copyTableCell(String id, int row, int col) {
+    final el = _elementById(id);
+    if (el == null) return;
+    _cellClipboard = el.tableCellText(row, col);
+    notifyListeners();
+  }
+
+  void pasteTableCell(String id, int row, int col) {
+    final el = _elementById(id);
+    final text = _cellClipboard;
+    if (el == null || text == null) return;
+    updateElement(_setCellValue(el, row, col, text));
+  }
+
+  /// Grows the table rectangle so every cell fully shows its text.
+  ///
+  /// Row heights and column widths are measured with the same `TextPainter`
+  /// configuration used by the renderer, therefore what fits on screen also
+  /// fits in the exported PDF. The table only ever grows here; explicit manual
+  /// resizing is still possible afterwards.
+  DocElement fitTableToContent(DocElement el) {
+    if (el.type != ElementType.table) return el;
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    const pxPerMm = 3.2;
+    final rowHeights = <double>[];
+    final colWidths = List<double>.from(el.effectiveTableColWidthsMm());
+
+    // 1) Row heights from wrapped line counts.
+    for (var r = 0; r < rows; r++) {
+      var maxLines = 1;
+      for (var c = 0; c < cols; c++) {
+        final lines = el.tableCellLineCount(r, c, pxPerMmOverride: pxPerMm);
+        if (lines > maxLines) maxLines = lines;
+      }
+      // Line height mirrors the renderer (1.35 em) and the vertical cell
+      // padding is counted twice, once per side — the old 2.1 factor left
+      // growing tables a hair short of their text.
+      final needed =
+          maxLines * el.tableFontSizeMm * 1.35 + el.cellPaddingMm * 2 * 1.05;
+      rowHeights.add(needed.clamp(4.0, 220.0));
+    }
+
+    // 2) Column widths grow for unbroken long words so they never clip.
+    for (var c = 0; c < cols; c++) {
+      var widest = 0.0;
+      for (var r = 0; r < rows; r++) {
+        final text = el.tableCellText(r, c);
+        if (text.isEmpty) continue;
+        final longestWord = text
+            .split(RegExp(r'\s+'))
+            .fold<String>('', (a, b) => b.length > a.length ? b : a);
+        final painter = TextPainter(
+          text: TextSpan(
+            text: longestWord,
+            style: TextStyle(
+              fontFamily: el.textStyle.fontFamily,
+              fontSize: el.tableFontSizeMm * pxPerMm,
+              fontWeight: r == 0 ? FontWeight.bold : FontWeight.normal,
+            ),
+          ),
+          textDirection: TextDirection.rtl,
+        )..layout();
+        widest = widest > painter.width / pxPerMm ? widest : painter.width / pxPerMm;
+      }
+      final needed = widest + el.cellPaddingMm * 2 * 1.05;
+      if (needed > colWidths[c]) colWidths[c] = needed;
+    }
+
+    // 3) Apply only when the content really needs more room.
+    final targetHeight = rowHeights.fold<double>(0, (a, b) => a + b);
+    final targetWidth = colWidths.fold<double>(0, (a, b) => a + b);
+    if (targetHeight <= el.height + 0.15 && targetWidth <= el.width + 0.15) {
+      return el;
+    }
+    // Absolute millimetre row heights / column widths are stored so the table
+    // grows exactly as much as its text needs. Manual resizing afterwards
+    // re-normalises these lists proportionally (see [resizeTableTo]).
+    final page = activePage;
+    return el.copyWith(
+      height: targetHeight.clamp(el.height, page.heightMm),
+      width: targetWidth.clamp(el.width, page.widthMm),
+      tableRowHeights: [for (final h in rowHeights) h],
+      tableColWidths: [for (final w in colWidths) w],
+    );
+  }
+
+  /// Applies a free-form rectangle to a table (drag of any edge or corner) and
+  /// scales the stored row heights / column widths proportionally.
+  void resizeTableTo(
+    DocElement el, {
+    required double x,
+    required double y,
+    required double width,
+    required double height,
+  }) {
+    final widths = el.effectiveTableColWidthsMm();
+    final heights = el.effectiveTableRowHeightsMm();
+    final wSum = widths.fold<double>(0, (a, b) => a + b);
+    final hSum = heights.fold<double>(0, (a, b) => a + b);
+    final updated = el.copyWith(
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      tableColWidths: [
+        for (final w in widths) wSum <= 0 ? 1 : w / wSum * width,
+      ],
+      tableRowHeights: [
+        for (final h in heights) hSum <= 0 ? 1 : h / hSum * height,
+      ],
+    );
+    updateElement(updated, recordHistory: false);
+  }
+
+  // ---------------------------------------------------------------- Frames --
+
+  static const int framesPerRow = 5;
+
+  DocElement addFrameElement({
+    FrameKind frameKind = FrameKind.doubleLine,
+    String? name,
+    double x = 12,
+    double y = 12,
+    double width = 186,
+    double height = 273,
+    int strokeColorValue = 0xFF0F2744,
+    double strokeWidthMm = 0.9,
+    double innerGapMm = 2.4,
+  }) {
+    final el = DocElement(
+      id: _uuid.v4(),
+      name: name ?? 'إطار ${FrameKind.values.indexOf(frameKind) + 1}',
+      type: ElementType.frame,
+      frameKind: frameKind,
+      frameInnerGapMm: innerGapMm,
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      zIndex: _nextZIndex(),
+      strokeColorValue: strokeColorValue,
+      strokeWidthMm: strokeWidthMm,
+      fillColorValue: 0x00000000,
+    );
+    _updateActivePage(
+      (page) => page.copyWith(elements: [...page.elements, el]),
+    );
+    selectElement(el.id);
+    return el;
+  }
+
+  /// Names of the ten frames, index 0..9 (used by the gallery dialog).
+  List<FrameKind> get frameGallery => FrameKind.values;
+
 
   // Page update helper
   void _updateActivePage(
@@ -354,6 +763,9 @@ class DocumentController extends ChangeNotifier {
       (page) => page.copyWith(elements: [...page.elements, el]),
     );
     selectElement(el.id);
+    // Requirement: cell editors must be reachable immediately after adding a
+    // table — open the floating editor on the first editable body cell.
+    startEditingTableCell(el.id, rows > 1 ? 1 : 0, 0);
     return el;
   }
 

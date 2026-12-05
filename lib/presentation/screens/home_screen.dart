@@ -1,17 +1,26 @@
+import 'dart:math' as math;
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
 import '../../core/theme.dart';
+import '../../core/theme_controller.dart';
 import '../../domain/document_models.dart';
 import '../../engine/persistence/project_repository.dart';
 import '../../engine/templates/template_engine.dart';
 import '../widgets/document_preview.dart';
+import '../widgets/flip_coin_theme_switch.dart';
 import 'editor_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final ProjectRepository repository;
+  final ThemeController? themeController;
 
-  const HomeScreen({super.key, required this.repository});
+  const HomeScreen({
+    super.key,
+    required this.repository,
+    this.themeController,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -24,12 +33,14 @@ class _HomeScreenState extends State<HomeScreen> {
   List<OfficialTemplate> _customTemplates = [];
   List<AssetItem> _assets = [];
   late final List<OfficialTemplate> _builtInTemplates;
+  late final ThemeController _themeController;
   bool _loading = true;
 
   @override
   void initState() {
     super.initState();
     _builtInTemplates = TemplateEngine.builtInTemplates();
+    _themeController = widget.themeController ?? ThemeController.instance;
     _refreshData();
   }
 
@@ -75,8 +86,8 @@ class _HomeScreenState extends State<HomeScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: const Icon(Icons.description_outlined,
-                    color: AppTheme.primaryNavy),
+                leading: Icon(Icons.description_outlined,
+                    color: ctx.appColors.primary),
                 title: const Text('صفحة فارغة (A4)'),
                 subtitle: const Text('ابدأ بتصميم كتاب رسمي من الصفر'),
                 onTap: () {
@@ -132,48 +143,38 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.asset(
-                'assets/icon/app_icon.png',
-                width: 32,
-                height: 32,
-                fit: BoxFit.cover,
-              ),
-            ),
-            const SizedBox(width: 10),
-            const Flexible(
-              child: Text(
-                AppConstants.appNameAr,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+        // Requirement 2: the app icon is shown by the launcher only; the
+        // in-app header keeps the title text without the square icon.
+        title: const Text(
+          AppConstants.appNameAr,
+          overflow: TextOverflow.ellipsis,
         ),
         actions: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppTheme.accentGold,
-                foregroundColor: Colors.white,
-              ),
-              onPressed: _showNewBookDialog,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('كتاب رسمي جديد'),
-            ),
+          FlipCoinThemeSwitch(
+            controller: _themeController,
+            size: 44,
           ),
+          const SizedBox(width: 6),
         ],
       ),
+      // Requirement 1: a single floating "+" button, bottom-left corner.
+      floatingActionButton: FloatingActionButton(
+        heroTag: 'new-official-book',
+        tooltip: 'كتاب رسمي جديد',
+        onPressed: _showNewBookDialog,
+        backgroundColor: AppTheme.accentGold,
+        foregroundColor: Colors.white,
+        child: const Icon(Icons.add, size: 30),
+      ),
+      floatingActionButtonLocation:
+          const _StartFloatFabLocationWithSafeArea(),
       drawer: isWide ? null : Drawer(child: _buildNavList(closeDrawer: true)),
       body: Row(
         children: [
           if (isWide)
             Container(
               width: 230,
-              color: Colors.white,
+              color: Theme.of(context).colorScheme.surface,
               child: _buildNavList(closeDrawer: false),
             ),
           if (isWide) const VerticalDivider(width: 1),
@@ -188,6 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildNavList({required bool closeDrawer}) {
+    final colors = context.appColors;
     final items = [
       (Icons.dashboard_outlined, 'الرئيسية والمشاريع'),
       (Icons.auto_awesome_mosaic_outlined, 'النماذج الرسمية (${_builtInTemplates.length})'),
@@ -204,8 +206,8 @@ class _HomeScreenState extends State<HomeScreen> {
             leading: Icon(
               items[i].$1,
               color: _selectedSection == i
-                  ? AppTheme.primaryNavy
-                  : Colors.black54,
+                  ? colors.primary
+                  : colors.secondaryText,
             ),
             title: Text(
               items[i].$2,
@@ -216,7 +218,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             selected: _selectedSection == i,
-            selectedTileColor: const Color(0x140F2744),
+            selectedTileColor: colors.primary.withValues(alpha: 0.1),
             onTap: () {
               setState(() => _selectedSection = i);
               if (closeDrawer) Navigator.of(context).pop();
@@ -247,7 +249,8 @@ class _HomeScreenState extends State<HomeScreen> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        // Quick Start Banner
+        // Quick Start Banner (kept deep-navy in both themes on purpose: it is
+        // the product's brand surface, not a neutral one.)
         Card(
           color: AppTheme.primaryNavy,
           child: Padding(
@@ -349,7 +352,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                         child: Container(
-                          color: const Color(0xFFF1F5F9),
+                          color: context.appColors.subtleFill,
                           padding: const EdgeInsets.all(10),
                           child: DocumentPreviewWidget(page: doc.pages.first),
                         ),
@@ -373,9 +376,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   ),
                                   Text(
                                     '${doc.pages.length} صفحة • ${doc.documentType}',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.black54,
+                                      color: context.appColors.secondaryText,
                                     ),
                                   ),
                                 ],
@@ -478,7 +481,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           children: [
                             Expanded(
                               child: Container(
-                                color: const Color(0xFFF1F5F9),
+                                color: context.appColors.subtleFill,
                                 padding: const EdgeInsets.all(10),
                                 child: DocumentPreviewWidget(
                                   page: tpl.document.pages.first,
@@ -521,9 +524,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                   const SizedBox(height: 2),
                                   Text(
                                     tpl.category,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: AppTheme.accentGold,
+                                      color: context.appColors.accent,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -532,9 +535,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                     tpl.description,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 11,
-                                      color: Colors.black54,
+                                      color: context.appColors.secondaryText,
                                     ),
                                   ),
                                 ],
@@ -660,4 +663,42 @@ class _HomeScreenState extends State<HomeScreen> {
       ],
     );
   }
+}
+
+/// Bottom-*start* floating action button (bottom-left in both text
+/// directions) that also respects the status/navigation bar insets.
+///
+/// Flutter's [FloatingActionButtonLocation.startFloat] is direction aware and
+/// therefore lands bottom-*right* in the app's forced RTL Directionality; the
+/// product requirement is explicitly "bottom of the page, left side".
+class _StartFloatFabLocationWithSafeArea extends FloatingActionButtonLocation {
+  const _StartFloatFabLocationWithSafeArea();
+
+  @override
+  Offset getOffset(ScaffoldPrelayoutGeometry scaffoldGeometry) {
+    final double contentBottom = scaffoldGeometry.contentBottom;
+    final double bottomContentHeight =
+        scaffoldGeometry.scaffoldSize.height - contentBottom;
+    final double fabHeight = scaffoldGeometry.floatingActionButtonSize.height;
+    final double snackBarHeight = scaffoldGeometry.snackBarSize.height;
+    final double safeMargin = math.max(
+      kFloatingActionButtonMargin,
+      scaffoldGeometry.minViewPadding.bottom -
+          bottomContentHeight +
+          kFloatingActionButtonMargin,
+    );
+    double fabY = contentBottom - fabHeight - safeMargin;
+    if (snackBarHeight > 0.0) {
+      fabY = math.min(
+        fabY,
+        contentBottom - snackBarHeight - fabHeight - kFloatingActionButtonMargin,
+      );
+    }
+    final double fabX =
+        kFloatingActionButtonMargin + scaffoldGeometry.minInsets.left;
+    return Offset(fabX, fabY);
+  }
+
+  @override
+  String toString() => 'FloatingActionButtonLocation.startFloatSafeArea';
 }

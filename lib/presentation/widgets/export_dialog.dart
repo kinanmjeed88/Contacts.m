@@ -1,5 +1,8 @@
-import 'dart:typed_data';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/export/export_engine.dart';
 
@@ -7,10 +10,14 @@ class ExportDialog extends StatefulWidget {
   final OfficialDocument document;
   final int activePageIndex;
 
+  /// Where the exported file should go. Defaults to the document preference.
+  final ExportPlacement? initialPlacement;
+
   const ExportDialog({
     super.key,
     required this.document,
     required this.activePageIndex,
+    this.initialPlacement,
   });
 
   @override
@@ -19,28 +26,45 @@ class ExportDialog extends StatefulWidget {
 
 class _ExportDialogState extends State<ExportDialog> {
   ExportFormat _format = ExportFormat.pdf;
-  int _dpi = 200;
+  late int _dpi;
   int _jpegQuality = 92;
   bool _allPages = true;
   bool _busy = false;
+  late ExportPlacement _placement;
   String? _statusMessage;
+  String? _lastSavedPath;
+  bool _isError = false;
 
-  Future<void> _performExport() async {
-    setState(() {
-      _busy = true;
-      _statusMessage = 'جاري تجهيز الملف عبر محرك الرسم الموحد...';
-    });
+  @override
+  void initState() {
+    super.initState();
+    _dpi = widget.document.exportDpi;
+    _jpegQuality = widget.document.jpegQuality;
+    _placement = widget.initialPlacement ?? widget.document.exportPlacement;
+  }
 
-    try {
-      final ext = switch (_format) {
+  String get _extension => switch (_format) {
         ExportFormat.png => 'png',
         ExportFormat.jpeg => 'jpg',
         ExportFormat.pdf => 'pdf',
       };
 
-      final page = widget.document.pages[widget.activePageIndex];
-      Uint8List bytes;
+  Future<void> _performExport() async {
+    setState(() {
+      _busy = true;
+      _isError = false;
+      _statusMessage = 'جاري تجهيز الملف عبر محرك الرسم الموحد...';
+    });
 
+    try {
+      final page = widget.document.pages[widget.activePageIndex];
+      List<int>? indices =
+          _allPages ? null : <int>[widget.activePageIndex];
+      if (_format != ExportFormat.pdf) {
+        indices = <int>[widget.activePageIndex];
+      }
+
+      late Uint8List bytes;
       switch (_format) {
         case ExportFormat.png:
           bytes = await ExportEngine.exportPageToPngBytes(page, dpi: _dpi);
@@ -56,31 +80,104 @@ class _ExportDialogState extends State<ExportDialog> {
           bytes = await ExportEngine.exportDocumentToPdfBytes(
             widget.document,
             dpi: _dpi,
-            pageIndices: _allPages ? null : [widget.activePageIndex],
+            pageIndices: indices,
           );
           break;
       }
 
-      final file = await ExportEngine.saveToDownloadsSubfolder(
-        bytes: bytes,
-        documentName: widget.document.name,
-        extension: ext,
-      );
+      if (!mounted) return;
+      setState(() => _statusMessage = 'اختر مكان الحفظ من نافذة النظام...');
 
-      if (mounted) {
+      final result = await _runWithUserFeedback(() => ExportEngine.export(
+            bytes: bytes,
+            documentName: widget.document.name,
+            extension: _extension,
+            placement: _placement,
+          ));
+
+      if (!mounted) return;
+      if (result == null) {
         setState(() {
           _busy = false;
-          _statusMessage =
-              'تم الحفظ داخل مجلد التحميلات بنجاح:\n${file.path}';
+          _statusMessage = 'تم إلغاء عملية الحفظ.';
         });
+        return;
       }
+      setState(() {
+        _busy = false;
+        _lastSavedPath = result.filePath;
+        _statusMessage = _placement == ExportPlacement.saveAs
+            ? 'تم حفظ الملف بنجاح: ${result.fileName}'
+            : 'تم حفظ الملف داخل مجلد التحميلات:\n${result.filePath}';
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('تم حفظ الملف: ${result.fileName}'),
+          action: result.filePath == null
+              ? null
+              : SnackBarAction(
+                  label: 'نسخ المسار',
+                  onPressed: () => Clipboard.setData(
+                    ClipboardData(text: result.filePath!),
+                  ),
+                ),
+        ),
+      );
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _statusMessage = 'حدث خطأ أثناء التصدير: $e';
-        });
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _isError = true;
+        _statusMessage = 'حدث خطأ أثناء التصدير: $e';
+      });
+    }
+  }
+
+  /// Awaits [action] but keeps the dialog responsive and surfaces a clear
+  /// message if the host platform has no save dialog (some Linux builds).
+  Future<ExportResult?> _runWithUserFeedback(
+    Future<ExportResult?> Function() action,
+  ) async {
+    try {
+      return await action();
+    } on MissingPluginException {
+      if (_placement == ExportPlacement.saveAs) {
+        if (mounted) {
+          setState(() {
+            _placement = ExportPlacement.downloads;
+            _statusMessage =
+                'نافذة الحفظ غير مدعومة على هذه المنصة، سيتم الحفظ في مجلد التنزيلات.';
+          });
+        }
+        return ExportEngine.export(
+          bytes: await _rebuildBytes(),
+          documentName: widget.document.name,
+          extension: _extension,
+          placement: ExportPlacement.downloads,
+        );
       }
+      rethrow;
+    }
+  }
+
+  /// Re-encodes the file bytes for the fallback path.
+  Future<Uint8List> _rebuildBytes() async {
+    final page = widget.document.pages[widget.activePageIndex];
+    switch (_format) {
+      case ExportFormat.png:
+        return ExportEngine.exportPageToPngBytes(page, dpi: _dpi);
+      case ExportFormat.jpeg:
+        return ExportEngine.exportPageToJpegBytes(
+          page,
+          dpi: _dpi,
+          quality: _jpegQuality,
+        );
+      case ExportFormat.pdf:
+        return ExportEngine.exportDocumentToPdfBytes(
+          widget.document,
+          dpi: _dpi,
+          pageIndices: _allPages ? null : <int>[widget.activePageIndex],
+        );
     }
   }
 
@@ -88,6 +185,7 @@ class _ExportDialogState extends State<ExportDialog> {
     setState(() {
       _busy = true;
       _statusMessage = 'جاري إعداد الطباعة...';
+      _isError = false;
     });
     try {
       await ExportEngine.printDocument(widget.document, dpi: _dpi);
@@ -101,6 +199,7 @@ class _ExportDialogState extends State<ExportDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
+          _isError = true;
           _statusMessage = 'تعذرت الطباعة: $e';
         });
       }
@@ -109,16 +208,17 @@ class _ExportDialogState extends State<ExportDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.appColors;
     return AlertDialog(
       title: const Row(
         children: [
           Icon(Icons.file_download_outlined),
           SizedBox(width: 8),
-          Text('تصدير وطباعة الكتاب الرسمي'),
+          Expanded(child: Text('تصدير وطباعة الكتاب الرسمي')),
         ],
       ),
       content: SizedBox(
-        width: 420,
+        width: 440,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -129,29 +229,6 @@ class _ExportDialogState extends State<ExportDialog> {
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF0F4FA),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  children: [
-                    Icon(Icons.folder_outlined, size: 16),
-                    SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        'مسار الحفظ الحصري: Downloads/${ExportEngine.downloadsSubfolderName}',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
               SegmentedButton<ExportFormat>(
                 segments: const [
                   ButtonSegment(
@@ -173,7 +250,57 @@ class _ExportDialogState extends State<ExportDialog> {
                 selected: {_format},
                 onSelectionChanged: (v) => setState(() => _format = v.first),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
+              const Text(
+                'مكان الحفظ',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 6),
+              SegmentedButton<ExportPlacement>(
+                segments: const [
+                  ButtonSegment(
+                    value: ExportPlacement.saveAs,
+                    label: Text('حفظ باسم…'),
+                    icon: Icon(Icons.save_as_outlined),
+                  ),
+                  ButtonSegment(
+                    value: ExportPlacement.downloads,
+                    label: Text('مجلد التنزيلات'),
+                    icon: Icon(Icons.download_outlined),
+                  ),
+                ],
+                selected: {_placement},
+                onSelectionChanged: (v) => setState(() => _placement = v.first),
+              ),
+              const SizedBox(height: 8),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: colors.subtleFill,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      _placement == ExportPlacement.saveAs
+                          ? Icons.folder_open_outlined
+                          : Icons.folder_outlined,
+                      size: 16,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _placement == ExportPlacement.saveAs
+                            ? 'ستظهر نافذة النظام لاختيار المجلد والاسم (مدير الملفات).'
+                            : 'سيُحفظ الملف مباشرة داخل: Downloads/${ExportEngine.downloadsSubfolderName}',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   const Text('الدقة (DPI): '),
@@ -181,9 +308,18 @@ class _ExportDialogState extends State<ExportDialog> {
                   DropdownButton<int>(
                     value: _dpi,
                     items: const [
-                      DropdownMenuItem(value: 150, child: Text('150 DPI (سريع)')),
-                      DropdownMenuItem(value: 200, child: Text('200 DPI (قياسي)')),
-                      DropdownMenuItem(value: 300, child: Text('300 DPI (طباعة عالية)')),
+                      DropdownMenuItem(
+                        value: 150,
+                        child: Text('150 DPI (سريع)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 200,
+                        child: Text('200 DPI (قياسي)'),
+                      ),
+                      DropdownMenuItem(
+                        value: 300,
+                        child: Text('300 DPI (طباعة عالية)'),
+                      ),
                     ],
                     onChanged: (v) {
                       if (v != null) setState(() => _dpi = v);
@@ -219,13 +355,25 @@ class _ExportDialogState extends State<ExportDialog> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF1F5F9),
+                    color: _isError
+                        ? Colors.red.withValues(alpha: 0.12)
+                        : colors.subtleFill,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: SelectableText(
                     _statusMessage!,
-                    style: const TextStyle(fontSize: 12),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: _isError ? Colors.red.shade700 : null,
+                    ),
                   ),
+                ),
+              ],
+              if (_lastSavedPath != null && Platform.isAndroid) ...[
+                const SizedBox(height: 6),
+                const Text(
+                  'يمكنك العثور على الملف من تطبيق «الملفات» في الجهاز ضمن الموقع الذي اخترته.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ],
             ],
@@ -254,7 +402,7 @@ class _ExportDialogState extends State<ExportDialog> {
                   ),
                 )
               : const Icon(Icons.save_alt, size: 18),
-          label: const Text('تصدير'),
+          label: Text(_placement == ExportPlacement.saveAs ? 'حفظ باسم' : 'حفظ'),
         ),
       ],
     );

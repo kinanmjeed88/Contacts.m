@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import '../../core/constants.dart';
+import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/document/document_controller.dart';
+import '../../engine/rendering/frame_renderer.dart';
+import 'frame_picker_dialog.dart';
 
 class PropertiesPanel extends StatelessWidget {
   final DocumentController controller;
@@ -19,6 +22,7 @@ class PropertiesPanel extends StatelessWidget {
 
   Widget _buildPageProperties(BuildContext context) {
     final page = controller.activePage;
+    final colors = context.appColors;
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -29,7 +33,7 @@ class PropertiesPanel extends StatelessWidget {
         const SizedBox(height: 8),
         Text(
           'الأبعاد: ${page.widthMm.toStringAsFixed(0)} × ${page.heightMm.toStringAsFixed(0)} ملم (${page.isLandscape ? "أفقي" : "عمودي"})',
-          style: const TextStyle(fontSize: 12, color: Colors.black54),
+          style: TextStyle(fontSize: 12, color: colors.secondaryText),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
@@ -133,6 +137,7 @@ class PropertiesPanel extends StatelessWidget {
   }
 
   Widget _buildElementProperties(BuildContext context, DocElement el) {
+    final colors = context.appColors;
     return ListView(
       padding: const EdgeInsets.all(12),
       children: [
@@ -209,10 +214,9 @@ class PropertiesPanel extends StatelessWidget {
           const Divider(),
           const Text('محتوى النص', style: TextStyle(fontSize: 12)),
           const SizedBox(height: 6),
-          TextFormField(
+          _TextContentField(
             key: ValueKey('text_${el.id}'),
-            initialValue: el.text,
-            maxLines: 4,
+            initialText: el.text,
             textDirection:
                 el.textStyle.isRtl ? TextDirection.rtl : TextDirection.ltr,
             onChanged: (val) => controller.updateElement(
@@ -321,6 +325,31 @@ class PropertiesPanel extends StatelessWidget {
               el.copyWith(textStyle: el.textStyle.copyWith(colorValue: cv)),
             ),
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Text('خلفية النص', style: TextStyle(fontSize: 12)),
+              const Spacer(),
+              TextButton(
+                onPressed: () => controller.updateElement(
+                  el.copyWith(
+                    textStyle: el.textStyle.copyWith(backgroundColorValue: 0),
+                  ),
+                ),
+                child: const Text('بلا خلفية', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          ),
+          _ColorSwatches(
+            selectedColorValue: el.textStyle.backgroundColorValue,
+            onSelect: (cv) => controller.updateElement(
+              el.copyWith(
+                textStyle: el.textStyle.copyWith(
+                  backgroundColorValue: cv | 0x33000000,
+                ),
+              ),
+            ),
+          ),
         ],
 
         // Shape / Line colors
@@ -347,13 +376,194 @@ class PropertiesPanel extends StatelessWidget {
           ),
         ],
 
-        // Table editor trigger
+        // Frame specific controls
+        if (el.type == ElementType.frame) ...[
+          const Divider(),
+          const Text('الإطار الرسمي', style: TextStyle(fontSize: 12)),
+          const SizedBox(height: 6),
+          DropdownButtonFormField<FrameKind>(
+            value: el.frameKind,
+            decoration: const InputDecoration(labelText: 'نوع الإطار'),
+            items: FrameRenderer.gallery
+                .map(
+                  (k) => DropdownMenuItem(
+                    value: k,
+                    child: Text(
+                      FrameRenderer.labels[k] ?? k.name,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                )
+                .toList(),
+            onChanged: (v) {
+              if (v != null) controller.updateElement(el.copyWith(frameKind: v));
+            },
+          ),
+          const SizedBox(height: 8),
+          Text('المسافة الداخلية: ${el.frameInnerGapMm.toStringAsFixed(1)} ملم',
+              style: const TextStyle(fontSize: 12)),
+          Slider(
+            value: el.frameInnerGapMm.clamp(0.4, 12.0),
+            min: 0.4,
+            max: 12.0,
+            onChanged: (v) => controller.updateElement(
+              el.copyWith(frameInnerGapMm: v),
+              recordHistory: false,
+            ),
+          ),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => controller.updateElement(
+                  el.copyWith(
+                    x: controller.activePage.marginLeftMm,
+                    y: controller.activePage.marginTopMm,
+                    width: controller.activePage.widthMm -
+                        2 * controller.activePage.marginLeftMm,
+                    height: controller.activePage.heightMm -
+                        2 * controller.activePage.marginTopMm,
+                  ),
+                ),
+                icon: const Icon(Icons.fit_screen, size: 16),
+                label: const Text('ملاءمة الصفحة',
+                    style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => controller.bringForward(el.id),
+                icon: const Icon(Icons.flip_to_front, size: 16),
+                label: const Text('تقديم', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => controller.sendBackward(el.id),
+                icon: const Icon(Icons.flip_to_back, size: 16),
+                label: const Text('إرسال للخلف', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    FramePickerDialogLauncher.open(context, controller),
+                icon: const Icon(Icons.add, size: 16),
+                label: const Text('إطار آخر', style: TextStyle(fontSize: 11)),
+              ),
+            ],
+          ),
+        ],
+
+        // Table editor: always-visible inline cells + grid operations
         if (el.type == ElementType.table) ...[
           const Divider(),
-          ElevatedButton.icon(
-            onPressed: () => _openTableEditor(context, el),
-            icon: const Icon(Icons.edit_note, size: 18),
-            label: const Text('تحرير خلايا الجدول'),
+          Row(
+            children: [
+              const Text(
+                'خلايا الجدول',
+                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+              ),
+              const Spacer(),
+              Text(
+                '${el.safeTableRows} × ${el.safeTableCols}',
+                style: const TextStyle(fontSize: 11),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'اكتب مباشرة في أي خلية — يتوسع الجدول تلقائياً بحسب النص.',
+            style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).colorScheme.outline),
+            ),
+            child: Table(
+              columnWidths: {
+                for (int c = 0; c < el.safeTableCols; c++)
+                  c: FlexColumnWidth(
+                    c < el.tableColWidths.length && el.tableColWidths[c] > 0
+                        ? el.tableColWidths[c]
+                        : 1,
+                  ),
+              },
+              border: TableBorder.all(
+                color: Theme.of(context).colorScheme.outline,
+                width: 0.6,
+              ),
+              children: List.generate(
+                el.safeTableRows,
+                (r) => TableRow(
+                  children: List.generate(
+                    el.safeTableCols,
+                    (c) => _TableCellField(
+                      key: ValueKey('cell_${el.id}_${r}_$c'),
+                      initialText: el.tableCellText(r, c),
+                      isHeader: r == 0,
+                      onChanged: (v) => controller.updateTableCellText(
+                        el.id,
+                        r,
+                        c,
+                        v,
+                      ),
+                      onCommit: controller.commitTableCellEdit,
+                      onTap: () =>
+                          controller.startEditingTableCell(el.id, r, c),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => controller.insertTableRow(
+                  el.id,
+                  controller.tableEditingRow ?? el.safeTableRows,
+                ),
+                icon: const Icon(Icons.add_box_outlined, size: 15),
+                label: const Text('صف', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => controller.deleteTableRow(
+                  el.id,
+                  controller.tableEditingRow ?? el.safeTableRows - 1,
+                ),
+                icon: const Icon(Icons.horizontal_split_outlined, size: 15),
+                label: const Text('حذف صف', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => controller.insertTableColumn(
+                  el.id,
+                  controller.tableEditingCol ?? el.safeTableCols,
+                ),
+                icon: const Icon(Icons.view_column_outlined, size: 15),
+                label: const Text('عمود', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => controller.deleteTableColumn(
+                  el.id,
+                  controller.tableEditingCol ?? el.safeTableCols - 1,
+                ),
+                icon: const Icon(Icons.vertical_split_outlined, size: 15),
+                label: const Text('حذف عمود', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () => controller.updateElement(
+                  controller.fitTableToContent(el),
+                ),
+                icon: const Icon(Icons.auto_fix_high, size: 15),
+                label: const Text('ملاءمة', style: TextStyle(fontSize: 11)),
+              ),
+              OutlinedButton.icon(
+                onPressed: () =>
+                    controller.startEditingTableCell(el.id, 0, 0),
+                icon: const Icon(Icons.edit_note, size: 15),
+                label: const Text('محرر عائم', style: TextStyle(fontSize: 11)),
+              ),
+            ],
           ),
         ],
 
@@ -361,7 +571,12 @@ class PropertiesPanel extends StatelessWidget {
         const Divider(),
         Text(
           'الموقع والحجم (ملم): X=${el.x.toStringAsFixed(1)} | Y=${el.y.toStringAsFixed(1)} | W=${el.width.toStringAsFixed(1)} | H=${el.height.toStringAsFixed(1)}',
-          style: const TextStyle(fontSize: 11, color: Colors.black54),
+          style: TextStyle(fontSize: 11, color: colors.secondaryText),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'يمكن سحب أي زاوية أو حافة من المقابض الثمانية على اللوحة للتكبير والتصغير الحر.',
+          style: TextStyle(fontSize: 10, color: colors.secondaryText),
         ),
         const SizedBox(height: 8),
         Text('الدوران: ${el.rotation.round()}°',
@@ -389,66 +604,114 @@ class PropertiesPanel extends StatelessWidget {
       ],
     );
   }
+}
 
-  void _openTableEditor(BuildContext context, DocElement el) {
-    final data = List.generate(
-      el.tableRows,
-      (r) => List.generate(
-        el.tableCols,
-        (c) => (r < el.tableData.length && c < el.tableData[r].length)
-            ? el.tableData[r][c]
-            : '',
-      ),
+/// Local-state text field for the inspector so typing never fights with the
+/// controller rebuilds (cursor jumps) while the value is mirrored on change.
+class _TextContentField extends StatefulWidget {
+  final String initialText;
+  final TextDirection textDirection;
+  final ValueChanged<String> onChanged;
+
+  const _TextContentField({
+    super.key,
+    required this.initialText,
+    required this.textDirection,
+    required this.onChanged,
+  });
+
+  @override
+  State<_TextContentField> createState() => _TextContentFieldState();
+}
+
+class _TextContentFieldState extends State<_TextContentField> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialText);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      maxLines: 4,
+      textDirection: widget.textDirection,
+      onChanged: widget.onChanged,
     );
+  }
+}
 
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تحرير خلايا الجدول'),
-        content: SizedBox(
-          width: 560,
-          height: 360,
-          child: SingleChildScrollView(
-            child: Table(
-              border: TableBorder.all(color: Colors.grey.shade400),
-              children: List.generate(
-                el.tableRows,
-                (r) => TableRow(
-                  children: List.generate(
-                    el.tableCols,
-                    (c) => Padding(
-                      padding: const EdgeInsets.all(4),
-                      child: TextFormField(
-                        initialValue: data[r][c],
-                        textDirection: TextDirection.rtl,
-                        style: const TextStyle(fontSize: 12),
-                        decoration: const InputDecoration(
-                          border: InputBorder.none,
-                          isDense: true,
-                        ),
-                        onChanged: (v) => data[r][c] = v,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              controller.updateElement(el.copyWith(tableData: data));
-              Navigator.of(ctx).pop();
-            },
-            child: const Text('تطبيق'),
-          ),
-        ],
+/// Inline cell field used by the inspector's mini table.
+///
+/// Uses a `TextFormField` with a stable key so external row/column operations
+/// rebuild it with the fresh server-side value, while local typing stays
+/// cursor-stable (no rebuild on each keystroke).
+class _TableCellField extends StatefulWidget {
+  final String initialText;
+  final bool isHeader;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onCommit;
+  final VoidCallback onTap;
+
+  const _TableCellField({
+    super.key,
+    required this.initialText,
+    required this.isHeader,
+    required this.onChanged,
+    required this.onCommit,
+    required this.onTap,
+  });
+
+  @override
+  State<_TableCellField> createState() => _TableCellFieldState();
+}
+
+class _TableCellFieldState extends State<_TableCellField> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialText);
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(() {
+      if (!_focusNode.hasFocus) widget.onCommit();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      focusNode: _focusNode,
+      maxLines: null,
+      textDirection: TextDirection.rtl,
+      textAlign: TextAlign.center,
+      onTap: widget.onTap,
+      style: TextStyle(
+        fontSize: 11,
+        fontWeight: widget.isHeader ? FontWeight.bold : FontWeight.normal,
       ),
+      decoration: const InputDecoration(
+        border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
+        isDense: true,
+        filled: false,
+        contentPadding: EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+      ),
+      onChanged: widget.onChanged,
     );
   }
 }

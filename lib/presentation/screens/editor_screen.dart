@@ -8,8 +8,12 @@ import '../../engine/document/document_controller.dart';
 import '../../engine/persistence/project_repository.dart';
 import '../../engine/rendering/document_renderer.dart';
 import '../widgets/editor_canvas.dart';
+import '../widgets/element_properties_toolbar.dart';
 import '../widgets/export_dialog.dart';
+import '../widgets/frame_picker_dialog.dart';
 import '../widgets/inspector_panel.dart';
+import '../widgets/layers_sheet.dart';
+import '../widgets/table_editing_bar.dart';
 import '../widgets/text_formatting_toolbar.dart';
 
 class EditorScreen extends StatefulWidget {
@@ -172,6 +176,10 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  Future<void> _addTable() async {
+    _controller.addTableElement();
+  }
+
   Future<void> _renameDialog() async {
     final ctrl = TextEditingController(text: _controller.document.name);
     final ok = await showDialog<bool>(
@@ -199,6 +207,16 @@ class _EditorScreenState extends State<EditorScreen> {
     }
   }
 
+  void _openExport() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => ExportDialog(
+        document: _controller.document,
+        activePageIndex: _controller.activePageIndex,
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _autoSaveTimer?.cancel();
@@ -207,9 +225,13 @@ class _EditorScreenState extends State<EditorScreen> {
     super.dispose();
   }
 
+  bool get _isWide => MediaQuery.of(context).size.width >= 960;
+
   @override
   Widget build(BuildContext context) {
-    final isWide = MediaQuery.of(context).size.width >= 960;
+    final selected = _controller.primarySelectedElement;
+    final colors = context.appColors;
+    final isWide = _isWide;
 
     return Scaffold(
       appBar: AppBar(
@@ -254,23 +276,23 @@ class _EditorScreenState extends State<EditorScreen> {
             tooltip: 'حفظ كقالب',
             onPressed: _saveAsTemplate,
           ),
+          // Requirement 6: layers are a single fixed, always-visible button.
+          IconButton(
+            icon: const Icon(Icons.layers_outlined),
+            tooltip: 'الطبقات',
+            onPressed: _showLayersSheet,
+          ),
+          // Requirement 5: properties are directly reachable from the top bar.
+          IconButton(
+            icon: const Icon(Icons.tune),
+            tooltip: 'الخصائص والطبقات',
+            onPressed: () => _showInspector(context, initialTab: 0),
+          ),
           IconButton(
             icon: const Icon(Icons.file_download_outlined),
             tooltip: 'تصدير / طباعة',
-            onPressed: () => showDialog<void>(
-              context: context,
-              builder: (_) => ExportDialog(
-                document: _controller.document,
-                activePageIndex: _controller.activePageIndex,
-              ),
-            ),
+            onPressed: _openExport,
           ),
-          if (!isWide)
-            IconButton(
-              icon: const Icon(Icons.tune),
-              tooltip: 'الخصائص والطبقات',
-              onPressed: () => _showMobileInspector(context),
-            ),
         ],
       ),
       body: Column(
@@ -279,15 +301,23 @@ class _EditorScreenState extends State<EditorScreen> {
           _buildQuickToolsBar(),
           const Divider(height: 1),
 
-          // Contextual Top Text Formatting Bar — appears ONLY when a text element is selected
-          if (_controller.primarySelectedElement != null &&
-              _controller.primarySelectedElement!.type == ElementType.text) ...[
-            TextFormattingToolbar(
-              controller: _controller,
-              element: _controller.primarySelectedElement!,
-            ),
+          // Contextual bars: text formatting, table editors, generic properties.
+          if (selected != null && _controller.editingElementId == null)
+            if (selected.type == ElementType.text)
+              TextFormattingToolbar(
+                controller: _controller,
+                element: selected,
+              )
+            else if (selected.type == ElementType.table)
+              TableEditingBar(controller: _controller, table: selected)
+            else
+              ElementPropertiesToolbar(
+                controller: _controller,
+                element: selected,
+                onOpenInspector: () => _showInspector(context, initialTab: 0),
+              ),
+          if (selected != null && _controller.editingElementId == null)
             const Divider(height: 1),
-          ],
 
           // Main Workspace
           Expanded(
@@ -302,7 +332,7 @@ class _EditorScreenState extends State<EditorScreen> {
                   child: EditorCanvas(controller: _controller),
                 ),
 
-                // Right/Left Docked Inspector on Desktop
+                // Docked Inspector on Desktop
                 if (isWide) ...[
                   const VerticalDivider(width: 1),
                   SizedBox(
@@ -319,13 +349,117 @@ class _EditorScreenState extends State<EditorScreen> {
           _buildBottomBar(),
         ],
       ),
+      floatingActionButton: isWide
+          ? FloatingActionButton.extended(
+              onPressed: _showNewElementSheet,
+              tooltip: 'إضافة عنصر جديد',
+              backgroundColor: colors.accent,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add),
+              label: const Text('إضافة عنصر'),
+            )
+          : null,
+    );
+  }
+
+  // ------------------------------------------------------------ sheets/dialogs
+
+  void _showLayersSheet() {
+    LayersSheet.show(context, _controller);
+  }
+
+  void _showInspector(BuildContext context, {int initialTab = 0}) {
+    // The layers button in the app bar is the single, always-visible entry
+    // point; the properties tab is reachable from the toolbar button below.
+    if (initialTab == 1) {
+      _showLayersSheet();
+      return;
+    }
+    if (_isWide) {
+      // Desktop already docks the inspector, nothing to open.
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('لوحة الخصائص معروضة على يمين المحرر.'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => SizedBox(
+        height: MediaQuery.of(context).size.height * 0.78,
+        child: InspectorPanel(
+          controller: _controller,
+          initialTab: initialTab,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showNewElementSheet() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.title),
+              title: const Text('نص جديد'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _controller.addTextElement();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.filter_none),
+              title: const Text('إطار رسمي (10 إطارات متنوعة)'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                FramePickerDialog.show(context, _controller);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.table_chart_outlined),
+              title: const Text('جدول رسمي'),
+              subtitle: const Text('يظهر محرر الخلايا مباشرة'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _addTable();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.horizontal_rule),
+              title: const Text('خط فاصل'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _controller.addLineElement();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_photo_alternate_outlined),
+              title: const Text('شعار / ختم / صورة'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pickAndInsertImage();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
     );
   }
 
   Widget _buildQuickToolsBar() {
+    final colors = context.appColors;
     return Container(
       height: 44,
-      color: Colors.white,
+      color: colors.toolbar,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       child: ListView(
         scrollDirection: Axis.horizontal,
@@ -346,22 +480,14 @@ class _EditorScreenState extends State<EditorScreen> {
             onTap: () => _controller.addLineElement(),
           ),
           _toolChip(
-            icon: Icons.crop_square,
+            icon: Icons.filter_none,
             label: 'إطار / شكل',
-            onTap: () => _controller.addShapeElement(
-              shapeKind: ShapeKind.doubleFrame,
-              name: 'إطار رسمي',
-              x: 12,
-              y: 12,
-              width: 186,
-              height: 273,
-              fillColorValue: 0x00000000,
-            ),
+            onTap: () => FramePickerDialog.show(context, _controller),
           ),
           _toolChip(
             icon: Icons.table_chart_outlined,
             label: 'جدول',
-            onTap: () => _controller.addTableElement(),
+            onTap: _addTable,
           ),
           const VerticalDivider(indent: 8, endIndent: 8),
           _toolChip(
@@ -399,22 +525,24 @@ class _EditorScreenState extends State<EditorScreen> {
     VoidCallback? onTap,
     bool selected = false,
   }) {
+    final colors = context.appColors;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
       child: ActionChip(
         avatar: Icon(icon, size: 16),
         label: Text(label, style: const TextStyle(fontSize: 12)),
         backgroundColor:
-            selected ? const Color(0x220F2744) : const Color(0xFFF8FAFC),
+            selected ? colors.primary.withValues(alpha: 0.14) : colors.subtleFill,
         onPressed: onTap,
       ),
     );
   }
 
   Widget _buildElementToolbox() {
+    final colors = context.appColors;
     return Container(
       width: 54,
-      color: Colors.white,
+      color: colors.toolbar,
       child: Column(
         children: [
           const SizedBox(height: 8),
@@ -450,7 +578,12 @@ class _EditorScreenState extends State<EditorScreen> {
           IconButton(
             icon: const Icon(Icons.table_chart_outlined),
             tooltip: 'جدول رسمي',
-            onPressed: () => _controller.addTableElement(),
+            onPressed: _addTable,
+          ),
+          IconButton(
+            icon: const Icon(Icons.filter_none),
+            tooltip: 'إطارات رسمية',
+            onPressed: () => FramePickerDialog.show(context, _controller),
           ),
           const Spacer(),
           IconButton(
@@ -474,24 +607,12 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
-  void _showMobileInspector(BuildContext context) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => SafeArea(
-        child: SizedBox(
-          height: MediaQuery.of(context).size.height * 0.72,
-          child: InspectorPanel(controller: _controller),
-        ),
-      ),
-    );
-  }
-
   Widget _buildBottomBar() {
     final pages = _controller.document.pages;
+    final colors = context.appColors;
     return Container(
       height: 44,
-      color: Colors.white,
+      color: colors.toolbar,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         children: [
@@ -546,7 +667,7 @@ class _EditorScreenState extends State<EditorScreen> {
             child: Text(
               _statusText,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: Colors.black54),
+              style: TextStyle(fontSize: 11, color: colors.secondaryText),
             ),
           ),
           const SizedBox(width: 8),

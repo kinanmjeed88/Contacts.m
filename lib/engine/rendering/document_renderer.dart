@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
 import '../../domain/document_models.dart';
+import 'frame_renderer.dart';
 
 class DocumentRenderer {
   DocumentRenderer._();
@@ -65,6 +66,7 @@ class DocumentRenderer {
     double gridSizeMm = 5.0,
     bool showMargins = false,
     String? editingElementId,
+    TableEditState? tableEditState,
   }) {
     final pageWidthPx = page.widthMm * pxPerMm;
     final pageHeightPx = page.heightMm * pxPerMm;
@@ -101,7 +103,17 @@ class DocumentRenderer {
       if (includeEditorGuides && el.id == editingElementId) {
         continue; // Rendered by live TextField overlay
       }
-      _paintElement(canvas, el, pxPerMm);
+      // The table cell that is currently being edited is drawn by the live
+      // TextField overlay instead, so skip only that cell below.
+      _paintElement(
+        canvas,
+        el,
+        pxPerMm,
+        skipTableCell:
+            includeEditorGuides && tableEditState?.elementId == el.id
+                ? tableEditState
+                : null,
+      );
     }
 
     // 4. Editor-only overlays (Grid & Margins)
@@ -138,7 +150,12 @@ class DocumentRenderer {
     canvas.restore();
   }
 
-  static void _paintElement(Canvas canvas, DocElement el, double pxPerMm) {
+  static void _paintElement(
+    Canvas canvas,
+    DocElement el,
+    double pxPerMm, {
+    TableEditState? skipTableCell,
+  }) {
     final rect = Rect.fromLTWH(
       el.x * pxPerMm,
       el.y * pxPerMm,
@@ -172,7 +189,10 @@ class DocumentRenderer {
         _paintLine(canvas, el, rect, pxPerMm);
         break;
       case ElementType.table:
-        _paintTable(canvas, el, rect, pxPerMm);
+        _paintTable(canvas, el, rect, pxPerMm, skipCell: skipTableCell);
+        break;
+      case ElementType.frame:
+        FrameRenderer.paint(canvas, el, pxPerMm);
         break;
       case ElementType.image:
         _paintImageElement(canvas, el, rect);
@@ -195,6 +215,9 @@ class DocumentRenderer {
     double pxPerMm,
   ) {
     final s = el.textStyle;
+    if (s.backgroundColorValue != 0) {
+      canvas.drawRect(rect, Paint()..color = s.backgroundColor);
+    }
     final textPainter = TextPainter(
       text: TextSpan(
         text: el.text,
@@ -214,7 +237,15 @@ class DocumentRenderer {
       textDirection: s.isRtl ? TextDirection.rtl : TextDirection.ltr,
     );
     textPainter.layout(minWidth: rect.width, maxWidth: rect.width);
-    textPainter.paint(canvas, rect.topLeft);
+    final maxTextWidth = math.max(textPainter.width, rect.width);
+    final centered = (rect.height - textPainter.height) / 2;
+    textPainter.paint(
+      canvas,
+      Offset(
+        rect.left + (rect.width - maxTextWidth) / 2,
+        rect.top + math.max(0, centered),
+      ),
+    );
   }
 
   static void _paintLine(
@@ -356,12 +387,13 @@ class DocumentRenderer {
     Canvas canvas,
     DocElement el,
     Rect rect,
-    double pxPerMm,
-  ) {
-    final rows = el.tableRows.clamp(1, 50);
-    final cols = el.tableCols.clamp(1, 20);
-    final rowH = rect.height / rows;
-    final colW = rect.width / cols;
+    double pxPerMm, {
+    TableEditState? skipCell,
+  }) {
+    final rows = el.safeTableRows;
+    final cols = el.safeTableCols;
+    final colWidths = el.effectiveTableColWidthsMm();
+    final rowHeights = el.effectiveTableRowHeightsMm();
 
     final borderPaint = Paint()
       ..color = el.strokeColor
@@ -369,56 +401,92 @@ class DocumentRenderer {
       ..strokeWidth = (el.strokeWidthMm * pxPerMm).clamp(0.5, 8.0);
 
     final headerFill = Paint()
-      ..color = const Color(0x140F2744)
+      ..color = el.fillColor.a > 0
+          ? el.fillColor
+          : const Color(0x140F2744)
       ..style = PaintingStyle.fill;
 
+    // Row band fills (header + zebra stripes keep wide tables readable).
+    final headerHeightMm = rowHeights.first;
     canvas.drawRect(
-      Rect.fromLTWH(rect.left, rect.top, rect.width, rowH),
+      Rect.fromLTWH(
+        rect.left,
+        rect.top,
+        rect.width,
+        headerHeightMm * pxPerMm,
+      ),
       headerFill,
     );
-    canvas.drawRect(rect, borderPaint);
+    final stripe = Paint()
+      ..color = el.strokeColor.withValues(alpha: 0.045)
+      ..style = PaintingStyle.fill;
+    var accumulated = 0.0;
+    for (var r = 1; r < rows; r++) {
+      accumulated += rowHeights[r - 1];
+      if (r.isOdd) {
+        canvas.drawRect(
+          Rect.fromLTWH(
+            rect.left,
+            rect.top + accumulated * pxPerMm,
+            rect.width,
+            rowHeights[r] * pxPerMm,
+          ),
+          stripe,
+        );
+      }
+    }
 
-    for (int r = 1; r < rows; r++) {
-      final y = rect.top + r * rowH;
+    // Grid lines.
+    canvas.drawRect(rect, borderPaint);
+    var yMm = 0.0;
+    for (var r = 1; r < rows; r++) {
+      yMm += rowHeights[r - 1];
+      final y = rect.top + yMm * pxPerMm;
       canvas.drawLine(Offset(rect.left, y), Offset(rect.right, y), borderPaint);
     }
-    for (int c = 1; c < cols; c++) {
-      final x = rect.left + c * colW;
+    var xMm = 0.0;
+    for (var c = 1; c < cols; c++) {
+      xMm += colWidths[c - 1];
+      final x = rect.left + xMm * pxPerMm;
       canvas.drawLine(Offset(x, rect.top), Offset(x, rect.bottom), borderPaint);
     }
 
-    for (int r = 0; r < rows; r++) {
-      for (int c = 0; c < cols; c++) {
-        final text = (r < el.tableData.length && c < el.tableData[r].length)
-            ? el.tableData[r][c]
-            : '';
+    // Cell texts — font size adapts to the stored element text size and the
+    // whole table grows around the text thanks to the auto-fit routine.
+    final paddingPx = el.cellPaddingMm * pxPerMm;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        if (skipCell != null && skipCell.row == r && skipCell.col == c) {
+          continue;
+        }
+        final text = el.tableCellText(r, c);
         if (text.isEmpty) continue;
-        final cellRect = Rect.fromLTWH(
-          rect.left + c * colW + 1.5 * pxPerMm,
-          rect.top + r * rowH + 1.0 * pxPerMm,
-          (colW - 3.0 * pxPerMm).clamp(4.0, rect.width),
-          (rowH - 2.0 * pxPerMm).clamp(4.0, rect.height),
+        final cellRect = el.tableCellRectMm(r, c);
+        final cellPx = Rect.fromLTWH(
+          cellRect.left * pxPerMm + paddingPx,
+          cellRect.top * pxPerMm + paddingPx / 2,
+          math.max(4, cellRect.width * pxPerMm - paddingPx * 2),
+          math.max(4, cellRect.height * pxPerMm - paddingPx),
         );
         final tp = TextPainter(
           text: TextSpan(
             text: text,
             style: TextStyle(
               fontFamily: el.textStyle.fontFamily,
-              fontSize: (3.4 * pxPerMm).clamp(6.0, 24.0),
+              fontSize: (el.tableFontSizeMm * pxPerMm).clamp(5.0, 40.0),
               fontWeight: r == 0 ? FontWeight.bold : FontWeight.normal,
               color: el.textStyle.color,
+              height: 1.35,
             ),
           ),
           textAlign: TextAlign.center,
           textDirection: TextDirection.rtl,
-          maxLines: 3,
-          ellipsis: '…',
-        )..layout(minWidth: cellRect.width, maxWidth: cellRect.width);
+        )..layout(minWidth: cellPx.width, maxWidth: cellPx.width);
         tp.paint(
           canvas,
           Offset(
-            cellRect.left,
-            cellRect.top + math.max(0, (cellRect.height - tp.height) / 2),
+            cellPx.left,
+            cellPx.top + math.max(0, (cellPx.height - tp.height) / 2),
           ),
         );
       }
@@ -480,6 +548,32 @@ class DocumentRenderer {
   }
 }
 
+/// Describes the table cell that is currently open in the in-place editor.
+///
+/// The renderer skips exactly that cell so the live `TextField` (which floats
+/// above the canvas and grows while typing) is the only visible text there.
+class TableEditState {
+  final String elementId;
+  final int row;
+  final int col;
+
+  const TableEditState({
+    required this.elementId,
+    required this.row,
+    required this.col,
+  });
+
+  @override
+  bool operator ==(Object other) =>
+      other is TableEditState &&
+      other.elementId == elementId &&
+      other.row == row &&
+      other.col == col;
+
+  @override
+  int get hashCode => Object.hash(elementId, row, col);
+}
+
 class DocumentPagePainter extends CustomPainter {
   final DocPage page;
   final double pxPerMm;
@@ -488,6 +582,7 @@ class DocumentPagePainter extends CustomPainter {
   final double gridSizeMm;
   final bool showMargins;
   final String? editingElementId;
+  final TableEditState? tableEditState;
 
   const DocumentPagePainter({
     required this.page,
@@ -497,6 +592,7 @@ class DocumentPagePainter extends CustomPainter {
     this.gridSizeMm = 5.0,
     this.showMargins = false,
     this.editingElementId,
+    this.tableEditState,
   });
 
   @override
@@ -510,6 +606,7 @@ class DocumentPagePainter extends CustomPainter {
       gridSizeMm: gridSizeMm,
       showMargins: showMargins,
       editingElementId: editingElementId,
+      tableEditState: tableEditState,
     );
   }
 
@@ -519,6 +616,7 @@ class DocumentPagePainter extends CustomPainter {
         oldDelegate.pxPerMm != pxPerMm ||
         oldDelegate.showGrid != showGrid ||
         oldDelegate.showMargins != showMargins ||
-        oldDelegate.editingElementId != editingElementId;
+        oldDelegate.editingElementId != editingElementId ||
+        oldDelegate.tableEditState != tableEditState;
   }
 }

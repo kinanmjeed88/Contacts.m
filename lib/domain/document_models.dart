@@ -7,6 +7,7 @@ enum ElementType {
   shape,
   line,
   table,
+  frame,
   group,
   background,
 }
@@ -21,6 +22,23 @@ enum ShapeKind {
   emblemSeal,
 }
 
+/// The ten decorative official frames available from the frame gallery.
+///
+/// Frames are stored as [ElementType.frame] elements so that their stroke
+/// thickness, inner gap and colours survive arbitrary free-form resizing.
+enum FrameKind {
+  doubleLine,
+  ornateCorners,
+  roundedSoft,
+  goldDouble,
+  georgian,
+  dhaka,
+  scallops,
+  ribbonCorners,
+  guilloche,
+  minimalThin,
+}
+
 enum DocTextAlign {
   right,
   center,
@@ -33,6 +51,24 @@ enum TemplateMode {
   referenceOverlay,
 }
 
+/// Soft drop shadow levels used by decorative frames.
+enum FrameShadow {
+  none,
+  soft,
+  raised,
+}
+
+/// How an export should be delivered to the user.
+///
+/// * [saveAs] uses the native operating-system save dialog (Android SAF /
+///   Windows / Linux), which is the only flow the user explicitly perceives
+///   as "saving a file".
+/// * [downloads] writes silently inside `<Downloads>/KutubOfficialStudio`.
+enum ExportPlacement {
+  saveAs,
+  downloads,
+}
+
 class DocTextStyle {
   final String fontFamily;
   final double fontSizeMm;
@@ -40,6 +76,8 @@ class DocTextStyle {
   final bool italic;
   final bool underline;
   final int colorValue;
+  /// ARGB fill drawn behind the text within the element bounds (0 = none).
+  final int backgroundColorValue;
   final DocTextAlign align;
   final bool isRtl;
   final double lineHeight;
@@ -52,6 +90,7 @@ class DocTextStyle {
     this.italic = false,
     this.underline = false,
     this.colorValue = 0xFF000000,
+    this.backgroundColorValue = 0x00000000,
     this.align = DocTextAlign.right,
     this.isRtl = true,
     this.lineHeight = 1.45,
@@ -59,6 +98,7 @@ class DocTextStyle {
   });
 
   Color get color => Color(colorValue);
+  Color get backgroundColor => Color(backgroundColorValue);
 
   TextAlign get flutterTextAlign {
     switch (align) {
@@ -80,6 +120,7 @@ class DocTextStyle {
     bool? italic,
     bool? underline,
     int? colorValue,
+    int? backgroundColorValue,
     DocTextAlign? align,
     bool? isRtl,
     double? lineHeight,
@@ -92,6 +133,7 @@ class DocTextStyle {
       italic: italic ?? this.italic,
       underline: underline ?? this.underline,
       colorValue: colorValue ?? this.colorValue,
+      backgroundColorValue: backgroundColorValue ?? this.backgroundColorValue,
       align: align ?? this.align,
       isRtl: isRtl ?? this.isRtl,
       lineHeight: lineHeight ?? this.lineHeight,
@@ -106,6 +148,7 @@ class DocTextStyle {
         'italic': italic,
         'underline': underline,
         'colorValue': colorValue,
+        'backgroundColorValue': backgroundColorValue,
         'align': align.name,
         'isRtl': isRtl,
         'lineHeight': lineHeight,
@@ -120,6 +163,7 @@ class DocTextStyle {
       italic: json['italic'] as bool? ?? false,
       underline: json['underline'] as bool? ?? false,
       colorValue: json['colorValue'] as int? ?? 0xFF000000,
+      backgroundColorValue: json['backgroundColorValue'] as int? ?? 0x00000000,
       align: DocTextAlign.values.firstWhere(
         (e) => e.name == json['align'],
         orElse: () => DocTextAlign.right,
@@ -154,6 +198,11 @@ class DocElement {
   final String? imagePath;
   final bool isBundledAsset;
 
+  // Frame properties
+  final FrameKind frameKind;
+  /// Gap between the outer stroke and the inner decorative line, in mm.
+  final double frameInnerGapMm;
+
   // Shape / Line properties
   final ShapeKind shapeKind;
   final int fillColorValue;
@@ -165,6 +214,12 @@ class DocElement {
   final int tableRows;
   final int tableCols;
   final List<List<String>> tableData;
+  /// Relative column width factors; empty list keeps equal columns.
+  final List<double> tableColWidths;
+  /// Relative row height factors; empty list keeps equal rows.
+  final List<double> tableRowHeights;
+  /// Horizontal padding inside each table cell, in millimetres.
+  final double cellPaddingMm;
 
   // Grouping & Semantic Official Field key
   final String? groupId;
@@ -189,6 +244,8 @@ class DocElement {
     this.assetId,
     this.imagePath,
     this.isBundledAsset = false,
+    this.frameKind = FrameKind.doubleLine,
+    this.frameInnerGapMm = 2.2,
     this.shapeKind = ShapeKind.rectangle,
     this.fillColorValue = 0x00000000,
     this.strokeColorValue = 0xFF000000,
@@ -197,6 +254,9 @@ class DocElement {
     this.tableRows = 3,
     this.tableCols = 3,
     this.tableData = const [],
+    this.tableColWidths = const [],
+    this.tableRowHeights = const [],
+    this.cellPaddingMm = 1.4,
     this.groupId,
     this.fieldKey,
     this.metadata = const {},
@@ -206,6 +266,93 @@ class DocElement {
   Color get strokeColor => Color(strokeColorValue);
 
   Rect get boundsMm => Rect.fromLTWH(x, y, width, height);
+
+  /// Clamped table geometry used by the renderer, the editor overlay and the
+  /// table layout maths. Keeping the clamps here guarantees the live canvas and
+  /// the exported PDF/PNG stay pixel-identical.
+  int get safeTableCols => tableCols.clamp(1, 20);
+  int get safeTableRows => tableRows.clamp(1, 60);
+
+  /// Returns the text stored at [row],[col] or an empty string.
+  String tableCellText(int row, int col) {
+    if (row < 0 || row >= tableData.length) return '';
+    final r = tableData[row];
+    if (col < 0 || col >= r.length) return '';
+    return r[col];
+  }
+
+  /// Effective column widths in mm (fills missing factors with 1.0 and scales
+  /// the factors so that they always sum to [width]).
+  List<double> effectiveTableColWidthsMm() {
+    final cols = safeTableCols;
+    final factors = List<double>.generate(
+      cols,
+      (c) => c < tableColWidths.length && tableColWidths[c] > 0
+          ? tableColWidths[c]
+          : 1.0,
+    );
+    final sum = factors.fold<double>(0, (a, b) => a + b);
+    return [for (final f in factors) width * f / sum];
+  }
+
+  /// Effective row heights in mm (scaled so they always sum to [height]).
+  List<double> effectiveTableRowHeightsMm() {
+    final rows = safeTableRows;
+    final factors = List<double>.generate(
+      rows,
+      (r) => r < tableRowHeights.length && tableRowHeights[r] > 0
+          ? tableRowHeights[r]
+          : 1.0,
+    );
+    final sum = factors.fold<double>(0, (a, b) => a + b);
+    return [for (final f in factors) height * f / sum];
+  }
+
+  /// Geometry of a table cell in page millimetres.
+  Rect tableCellRectMm(int row, int col) {
+    final widths = effectiveTableColWidthsMm();
+    final heights = effectiveTableRowHeightsMm();
+    final r = row.clamp(0, effectiveTableRowHeightsMm().length - 1);
+    final c = col.clamp(0, effectiveTableColWidthsMm().length - 1);
+    var dx = 0.0;
+    for (var i = 0; i < c; i++) {
+      dx += widths[i];
+    }
+    var dy = 0.0;
+    for (var i = 0; i < r; i++) {
+      dy += heights[i];
+    }
+    return Rect.fromLTWH(x + dx, y + dy, widths[c], heights[r]);
+  }
+
+  /// Number of wrapped text lines a table cell needs at its current width.
+  int tableCellLineCount(int row, int col, {double? pxPerMmOverride}) {
+    final pxPerMm = pxPerMmOverride ?? 3.2;
+    final rect = tableCellRectMm(row, col);
+    final availWidthPx =
+        (rect.width * pxPerMm) - 2 * cellPaddingMm * pxPerMm;
+    final painter = TextPainter(
+      text: TextSpan(
+        text: tableCellText(row, col).isEmpty ? ' ' : tableCellText(row, col),
+        style: TextStyle(
+          fontFamily: textStyle.fontFamily,
+          fontSize: tableFontSizeMm * pxPerMm,
+          fontWeight: row == 0 ? FontWeight.bold : FontWeight.normal,
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.rtl,
+    );
+    painter.layout(maxWidth: availWidthPx.clamp(8.0, 4000.0));
+    final lineHeightPx = tableFontSizeMm * pxPerMm * 1.35;
+    final lines =
+        lineHeightPx < 1 ? 1 : (painter.height / lineHeightPx).ceil().clamp(1, 40);
+    return lines;
+  }
+
+  /// Font size used for table cells (mm).
+  double get tableFontSizeMm =>
+      textStyle.fontSizeMm > 0 ? textStyle.fontSizeMm : 3.4;
 
   DocElement copyWith({
     String? id,
@@ -225,6 +372,8 @@ class DocElement {
     String? assetId,
     String? imagePath,
     bool? isBundledAsset,
+    FrameKind? frameKind,
+    double? frameInnerGapMm,
     ShapeKind? shapeKind,
     int? fillColorValue,
     int? strokeColorValue,
@@ -233,6 +382,9 @@ class DocElement {
     int? tableRows,
     int? tableCols,
     List<List<String>>? tableData,
+    List<double>? tableColWidths,
+    List<double>? tableRowHeights,
+    double? cellPaddingMm,
     String? groupId,
     bool clearGroupId = false,
     String? fieldKey,
@@ -256,6 +408,8 @@ class DocElement {
       assetId: assetId ?? this.assetId,
       imagePath: imagePath ?? this.imagePath,
       isBundledAsset: isBundledAsset ?? this.isBundledAsset,
+      frameKind: frameKind ?? this.frameKind,
+      frameInnerGapMm: frameInnerGapMm ?? this.frameInnerGapMm,
       shapeKind: shapeKind ?? this.shapeKind,
       fillColorValue: fillColorValue ?? this.fillColorValue,
       strokeColorValue: strokeColorValue ?? this.strokeColorValue,
@@ -264,6 +418,9 @@ class DocElement {
       tableRows: tableRows ?? this.tableRows,
       tableCols: tableCols ?? this.tableCols,
       tableData: tableData ?? this.tableData,
+      tableColWidths: tableColWidths ?? this.tableColWidths,
+      tableRowHeights: tableRowHeights ?? this.tableRowHeights,
+      cellPaddingMm: cellPaddingMm ?? this.cellPaddingMm,
       groupId: clearGroupId ? null : (groupId ?? this.groupId),
       fieldKey: fieldKey ?? this.fieldKey,
       metadata: metadata ?? this.metadata,
@@ -288,6 +445,8 @@ class DocElement {
         'assetId': assetId,
         'imagePath': imagePath,
         'isBundledAsset': isBundledAsset,
+        'frameKind': frameKind.name,
+        'frameInnerGapMm': frameInnerGapMm,
         'shapeKind': shapeKind.name,
         'fillColorValue': fillColorValue,
         'strokeColorValue': strokeColorValue,
@@ -296,6 +455,9 @@ class DocElement {
         'tableRows': tableRows,
         'tableCols': tableCols,
         'tableData': tableData,
+        'tableColWidths': tableColWidths,
+        'tableRowHeights': tableRowHeights,
+        'cellPaddingMm': cellPaddingMm,
         'groupId': groupId,
         'fieldKey': fieldKey,
         'metadata': metadata,
@@ -331,6 +493,11 @@ class DocElement {
       assetId: json['assetId'] as String?,
       imagePath: json['imagePath'] as String?,
       isBundledAsset: json['isBundledAsset'] as bool? ?? false,
+      frameKind: FrameKind.values.firstWhere(
+        (e) => e.name == json['frameKind'],
+        orElse: () => FrameKind.doubleLine,
+      ),
+      frameInnerGapMm: (json['frameInnerGapMm'] as num?)?.toDouble() ?? 2.2,
       shapeKind: ShapeKind.values.firstWhere(
         (e) => e.name == json['shapeKind'],
         orElse: () => ShapeKind.rectangle,
@@ -342,6 +509,16 @@ class DocElement {
       tableRows: json['tableRows'] as int? ?? 3,
       tableCols: json['tableCols'] as int? ?? 3,
       tableData: parsedTable,
+      tableColWidths: (json['tableColWidths'] as List<dynamic>?)
+              ?.map((e) => (e as num).toDouble())
+              .toList() ??
+          const [],
+      tableRowHeights: (json['tableRowHeights'] as List<dynamic>?)
+              ?.map((e) => (e as num).toDouble())
+              .toList() ??
+          const [],
+      cellPaddingMm:
+          (json['cellPaddingMm'] as num?)?.toDouble() ?? 1.4,
       groupId: json['groupId'] as String?,
       fieldKey: json['fieldKey'] as String?,
       metadata: (json['metadata'] as Map<String, dynamic>?) ?? const {},
@@ -480,6 +657,8 @@ class OfficialDocument {
   final int exportDpi;
   final int jpegQuality;
   final Map<String, dynamic> metadata;
+  /// Delivery mode preselected inside the export dialog.
+  final ExportPlacement exportPlacement;
 
   const OfficialDocument({
     required this.id,
@@ -492,6 +671,7 @@ class OfficialDocument {
     this.exportDpi = 200,
     this.jpegQuality = 92,
     this.metadata = const {},
+    this.exportPlacement = ExportPlacement.saveAs,
   });
 
   OfficialDocument copyWith({
@@ -505,6 +685,7 @@ class OfficialDocument {
     int? exportDpi,
     int? jpegQuality,
     Map<String, dynamic>? metadata,
+    ExportPlacement? exportPlacement,
   }) {
     return OfficialDocument(
       id: id ?? this.id,
@@ -517,6 +698,7 @@ class OfficialDocument {
       exportDpi: exportDpi ?? this.exportDpi,
       jpegQuality: jpegQuality ?? this.jpegQuality,
       metadata: metadata ?? this.metadata,
+      exportPlacement: exportPlacement ?? this.exportPlacement,
     );
   }
 
@@ -532,6 +714,7 @@ class OfficialDocument {
         'exportDpi': exportDpi,
         'jpegQuality': jpegQuality,
         'metadata': metadata,
+        'exportPlacement': exportPlacement.name,
       };
 
   factory OfficialDocument.fromJson(Map<String, dynamic> json) {
@@ -551,6 +734,10 @@ class OfficialDocument {
       exportDpi: json['exportDpi'] as int? ?? 200,
       jpegQuality: json['jpegQuality'] as int? ?? 92,
       metadata: (json['metadata'] as Map<String, dynamic>?) ?? const {},
+      exportPlacement: ExportPlacement.values.firstWhere(
+        (e) => e.name == json['exportPlacement'],
+        orElse: () => ExportPlacement.saveAs,
+      ),
     );
   }
 }
