@@ -1,0 +1,59 @@
+import 'package:flutter/material.dart';
+import '../../domain/document_models.dart';
+import '../../engine/rendering/document_renderer.dart';
+
+class DocumentPreviewWidget extends StatelessWidget {
+  final DocPage page;
+  final double? maxWidth;
+
+  const DocumentPreviewWidget({
+    super.key,
+    required this.page,
+    this.maxWidth,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availW = maxWidth ?? constraints.maxWidth;
+        final availH = constraints.maxHeight;
+        final aspect = page.widthMm / page.heightMm;
+
+        double w = availW.isFinite ? availW : 160;
+        double h = w / aspect;
+        if (availH.isFinite && h > availH) {
+          h = availH;
+          w = h * aspect;
+        }
+        final pxPerMm = w / page.widthMm;
+
+        return Center(
+          child: Container(
+            width: w,
+            height: h,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x26000000),
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
+                ),
+              ],
+              border: Border.all(color: const Color(0xFFCFD8DC), width: 0.6),
+            ),
+            child: CustomPaint(
+              size: Size(w, h),
+              painter: DocumentPagePainter(
+                page: page,
+                pxPerMm: pxPerMm,
+                includeEditorGuides: false,
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
