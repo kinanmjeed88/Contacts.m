@@ -92,10 +92,10 @@ void main() {
       expect(legacy.length, TemplateEngine.legacyReferenceTemplateCount);
       for (final tpl in legacy) {
         final elements = tpl.document.pages.first.elements;
-        final watermarks = elements.where(
-          (e) => e.type == ElementType.image && e.fieldKey == 'watermark',
+        final bundledLogos = elements.where(
+          (e) => e.type == ElementType.image && e.isBundledAsset,
         );
-        expect(watermarks, isNotEmpty, reason: tpl.id);
+        expect(bundledLogos, isNotEmpty, reason: tpl.id);
         final placeholderSeals = elements.where(
           (e) =>
               e.type == ElementType.shape &&
@@ -211,8 +211,12 @@ void main() {
         height: 20,
       );
 
-      await tester.binding.setSurfaceSize(const Size(1000, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(
         MaterialApp(
@@ -274,8 +278,12 @@ void main() {
       final repo = ProjectRepository(overrideRootDir: tempDir);
       final doc = TemplateEngine.createBlankDocument();
 
-      await tester.binding.setSurfaceSize(const Size(1100, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.physicalSize = const Size(1100, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(
         MaterialApp(
@@ -330,8 +338,12 @@ void main() {
       );
       final repo = ProjectRepository(overrideRootDir: tempDir);
 
-      await tester.binding.setSurfaceSize(const Size(1280, 800));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
 
       await tester.pumpWidget(KutubStudioApp(repository: repo));
       await tester.runAsync(

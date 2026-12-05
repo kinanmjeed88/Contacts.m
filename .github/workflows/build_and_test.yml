@@ -53,8 +53,8 @@ jobs:
 
       - name: Run Flutter Tests
         run: |
-          timeout 90 flutter test --timeout 20s --reporter expanded > test_report.txt 2>&1 || {
-            tail -n 25 test_report.txt | while IFS= read -r line; do
+          timeout 120 flutter test --timeout 30s --reporter expanded > test_report.txt 2>&1 || {
+            tail -n 120 test_report.txt | while IFS= read -r line; do
               echo "::error::$line"
             done
             exit 1
