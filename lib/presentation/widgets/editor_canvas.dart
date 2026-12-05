@@ -1034,58 +1034,11 @@ class _EditorCanvasState extends State<EditorCanvas> {
     }
 
     final ch = cornerHit / 2;
+    // Edge handles are added FIRST and corner handles LAST: Stack hit-tests
+    // children from last to first, so on small elements (where a 34 px edge
+    // strip spans the entire side) the 36 px corner boxes always win the touch
+    // instead of being shadowed by the edge handles.
     return [
-      Positioned(
-        left: -ch,
-        top: -ch,
-        child: dot(
-          'topLeft',
-          const {ResizeEdge.left, ResizeEdge.top},
-          cursor: SystemMouseCursors.resizeUpLeft,
-          hitW: cornerHit,
-          hitH: cornerHit,
-          visualSize: cornerDot,
-        ),
-      ),
-      Positioned(
-        right: -ch,
-        top: -ch,
-        child: dot(
-          'topRight',
-          const {ResizeEdge.right, ResizeEdge.top},
-          cursor: SystemMouseCursors.resizeUpRight,
-          hitW: cornerHit,
-          hitH: cornerHit,
-          visualSize: cornerDot,
-        ),
-      ),
-      Positioned(
-        left: -ch,
-        bottom: -ch,
-        child: dot(
-          'bottomLeft',
-          const {ResizeEdge.left, ResizeEdge.bottom},
-          cursor: SystemMouseCursors.resizeDownLeft,
-          hitW: cornerHit,
-          hitH: cornerHit,
-          visualSize: cornerDot,
-        ),
-      ),
-      Positioned(
-        right: -ch,
-        bottom: -ch,
-        child: dot(
-          'bottomRight',
-          const {ResizeEdge.right, ResizeEdge.bottom},
-          cursor: SystemMouseCursors.resizeDownRight,
-          hitW: cornerHit,
-          hitH: cornerHit,
-          visualSize: cornerDot,
-        ),
-      ),
-      // Edge handles use non-negative tight Positioned bounds + Center so very
-      // thin elements (e.g. a 1.5 mm separator line) never produce negative
-      // layout constraints while still offering a full 28–34 px hit strip.
       Positioned(
         left: -edgeThin / 2,
         top: 0,
@@ -1148,6 +1101,54 @@ class _EditorCanvasState extends State<EditorCanvas> {
             visualSize: edgeDot,
             circle: false,
           ),
+        ),
+      ),
+      Positioned(
+        left: -ch,
+        top: -ch,
+        child: dot(
+          'topLeft',
+          const {ResizeEdge.left, ResizeEdge.top},
+          cursor: SystemMouseCursors.resizeUpLeft,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
+        ),
+      ),
+      Positioned(
+        right: -ch,
+        top: -ch,
+        child: dot(
+          'topRight',
+          const {ResizeEdge.right, ResizeEdge.top},
+          cursor: SystemMouseCursors.resizeUpRight,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
+        ),
+      ),
+      Positioned(
+        left: -ch,
+        bottom: -ch,
+        child: dot(
+          'bottomLeft',
+          const {ResizeEdge.left, ResizeEdge.bottom},
+          cursor: SystemMouseCursors.resizeDownLeft,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
+        ),
+      ),
+      Positioned(
+        right: -ch,
+        bottom: -ch,
+        child: dot(
+          'bottomRight',
+          const {ResizeEdge.right, ResizeEdge.bottom},
+          cursor: SystemMouseCursors.resizeDownRight,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
         ),
       ),
     ];

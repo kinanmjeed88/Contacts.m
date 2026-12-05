@@ -54,11 +54,10 @@ jobs:
       - name: Run Flutter Tests
         run: |
           timeout 120 flutter test --timeout 30s --reporter expanded > test_report.txt 2>&1 || {
-            i=1
-            tail -n 45 test_report.txt | while IFS= read -r line; do
-              echo "::error file=test_report.txt,line=$i::$line"
-              i=$((i+1))
-            done
+            # GitHub caps ::error:: annotations at 10 per step, so emit the
+            # whole failure tail as ONE multi-line annotation (%0A-encoded).
+            REPORT=$({ grep -E "\[E\]|tests passed|Some tests failed" test_report.txt || true; echo "----------------------------------------"; tail -n 220 test_report.txt; } | python3 -c 'import sys,urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=""))')
+            echo "::error file=test_report.txt,line=1::$REPORT"
             exit 1
           }
 
