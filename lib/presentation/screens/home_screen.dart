@@ -197,9 +197,13 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           if (isWide) const VerticalDivider(width: 1),
           Expanded(
-            // Built-in templates live entirely in memory; only disk-backed
-            // sections wait for repository IO to finish.
-            child: _loading && _selectedSection != 1
+            // Built-in templates (1) & settings/developer info (4) live
+            // entirely in memory; only disk-backed sections (0, 2, 3) wait
+            // for repository IO to finish.
+            child: _loading &&
+                    (_selectedSection == 0 ||
+                        _selectedSection == 2 ||
+                        _selectedSection == 3)
                 ? const Center(child: CircularProgressIndicator())
                 : _buildCurrentSection(),
           ),
@@ -1377,6 +1381,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildSettingsSection() {
     return ListView(
+      key: const ValueKey('settings-scroll-view'),
       padding: const EdgeInsets.all(20),
       children: [
         const Text(

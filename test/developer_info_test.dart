@@ -160,11 +160,19 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
+      final settingsList = find.byKey(const ValueKey('settings-scroll-view'));
+      expect(settingsList, findsOneWidget);
       final sectionFinder =
           find.byKey(const ValueKey('developer-info-section'));
-      await tester.ensureVisible(sectionFinder);
+      await tester.scrollUntilVisible(
+        sectionFinder,
+        250,
+        scrollable: find.descendant(
+          of: settingsList,
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 350));
 
       expect(sectionFinder, findsOneWidget);
       expect(find.text('كنان الصائغ'), findsOneWidget);
