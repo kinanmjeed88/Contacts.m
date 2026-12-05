@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
@@ -26,16 +27,59 @@ class _EditorCanvasState extends State<EditorCanvas> {
   final TextEditingController _cellTextController = TextEditingController();
   final FocusNode _cellFocusNode = FocusNode();
 
+  /// Single source of truth for viewport pan & zoom. The page itself is always
+  /// laid out at [AppConstants.basePxPerMm]; zoom lives purely in this matrix,
+  /// keeping pinch-zoom, the zoom buttons and the status-bar percentage in
+  /// perfect sync.
+  final TransformationController _viewController = TransformationController();
+  double _lastKnownScale = 1.0;
+  Size _viewportSize = Size.zero;
+  Size _contentSize = Size.zero;
+  bool _didInitialFit = false;
+
+  /// Active touch/mouse pointers on the canvas (used for two-finger pan/pinch
+  /// while single-finger page panning is locked during element editing).
+  final Map<int, Offset> _activePointers = <int, Offset>{};
+  Offset? _multiPrevFocalLocal;
+  double? _multiPrevSpan;
+
+  bool _pointerOnElement = false;
+  bool _manipulating = false;
+  Offset? _lastDoubleTapLocal;
+
   String? _lastEditingId;
   String? _lastCellKey;
 
+  static const double _minScale = 0.2;
+  static const double _maxScale = 4.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _viewController.addListener(_onViewTransformChanged);
+  }
+
   @override
   void dispose() {
+    _viewController.removeListener(_onViewTransformChanged);
+    _viewController.dispose();
     _inlineTextController.dispose();
     _inlineFocusNode.dispose();
     _cellTextController.dispose();
     _cellFocusNode.dispose();
     super.dispose();
+  }
+
+  void _onViewTransformChanged() {
+    if (!mounted) return;
+    final scale = _viewController.value.getMaxScaleOnAxis();
+    if ((scale - _lastKnownScale).abs() < 0.0005) return;
+    _lastKnownScale = scale;
+    // Rebuild selection handles so they keep a constant on-screen touch size.
+    setState(() {});
+    if ((scale - widget.controller.zoom).abs() > 0.002) {
+      widget.controller.setZoom(scale);
+    }
   }
 
   void _syncInlineController(DocElement? editingEl) {
@@ -81,14 +125,169 @@ class _EditorCanvasState extends State<EditorCanvas> {
     });
   }
 
+  // ------------------------------------------------------------ viewport maths
+
+  void _setMatrixAround({
+    required double scale,
+    required Offset viewportFocal,
+    required Offset sceneFocal,
+  }) {
+    final clamped = scale.clamp(_minScale, _maxScale);
+    _viewController.value = Matrix4.identity()
+      ..translate(viewportFocal.dx, viewportFocal.dy)
+      ..scale(clamped)
+      ..translate(-sceneFocal.dx, -sceneFocal.dy);
+  }
+
+  void _fitPage({bool widthOnly = false}) {
+    if (_viewportSize.isEmpty || _contentSize.isEmpty) return;
+    final fitW = (_viewportSize.width - 12) / _contentSize.width;
+    final fitH = (_viewportSize.height - 12) / _contentSize.height;
+    final scale = (widthOnly ? fitW : math.min(fitW, fitH))
+        .clamp(_minScale, 1.0)
+        .toDouble();
+    final scaledW = _contentSize.width * scale;
+    final scaledH = _contentSize.height * scale;
+    final dx = math.max(6.0, (_viewportSize.width - scaledW) / 2);
+    final dy = scaledH <= _viewportSize.height - 12
+        ? math.max(6.0, (_viewportSize.height - scaledH) / 2)
+        : 8.0;
+    _lastKnownScale = scale;
+    _viewController.value = Matrix4.identity()
+      ..translate(dx, dy)
+      ..scale(scale);
+    if ((widget.controller.zoom - scale).abs() > 0.002) {
+      widget.controller.setZoom(scale);
+    }
+    setState(() {});
+  }
+
+  void _applyExternalZoom(double zoom) {
+    if (_viewportSize.isEmpty) return;
+    final focal = _viewportSize.center(Offset.zero);
+    final sceneFocal = _viewController.toScene(focal);
+    _setMatrixAround(scale: zoom, viewportFocal: focal, sceneFocal: sceneFocal);
+  }
+
+  // ------------------------------------------------------------ pointer input
+
+  bool _viewerGesturesEnabled(DocumentController ctrl) {
+    if (ctrl.canvasTool == CanvasTool.pan) return true;
+    // Select mode: whenever an element is selected, touched, or manipulated,
+    // single-finger gestures belong exclusively to the element — never the page.
+    return ctrl.selectedIds.isEmpty && !_pointerOnElement && !_manipulating;
+  }
+
+  void _markElementPointerDown() {
+    if (!_pointerOnElement) {
+      setState(() => _pointerOnElement = true);
+    }
+  }
+
+  void _beginManipulation() {
+    if (!_manipulating || !_pointerOnElement) {
+      setState(() {
+        _manipulating = true;
+        _pointerOnElement = true;
+      });
+    }
+  }
+
+  void _endManipulation() {
+    if (_manipulating) {
+      setState(() => _manipulating = false);
+    }
+  }
+
+  (Offset, double) _focalAndSpan(List<Offset> pts) {
+    final a = pts[0];
+    final b = pts[1];
+    return ((a + b) / 2, (a - b).distance);
+  }
+
+  void _handlePointerDown(PointerDownEvent event) {
+    _activePointers[event.pointer] = event.localPosition;
+    if (_activePointers.length >= 2) {
+      final (focal, span) = _focalAndSpan(
+        _activePointers.values.take(2).toList(),
+      );
+      _multiPrevFocalLocal = focal;
+      _multiPrevSpan = span > 0 ? span : 1.0;
+      // A second finger means the user wants to move/zoom the page, not drag
+      // the element under the first finger.
+      if (_manipulating) setState(() => _manipulating = false);
+    }
+  }
+
+  void _handlePointerMove(PointerMoveEvent event, bool viewerActive) {
+    if (!_activePointers.containsKey(event.pointer)) return;
+    _activePointers[event.pointer] = event.localPosition;
+    if (viewerActive || _activePointers.length < 2) return;
+
+    final (focal, span) = _focalAndSpan(
+      _activePointers.values.take(2).toList(),
+    );
+    final prevFocal = _multiPrevFocalLocal ?? focal;
+    final prevSpan = _multiPrevSpan ?? span;
+    _multiPrevFocalLocal = focal;
+    _multiPrevSpan = span > 0 ? span : 1.0;
+    if (prevSpan <= 0 || span <= 0) return;
+
+    final currentScale = _viewController.value.getMaxScaleOnAxis();
+    final nextScale = (currentScale * (span / prevSpan))
+        .clamp(_minScale, _maxScale)
+        .toDouble();
+    final sceneFocal = _viewController.toScene(prevFocal);
+    _setMatrixAround(
+      scale: nextScale,
+      viewportFocal: focal,
+      sceneFocal: sceneFocal,
+    );
+  }
+
+  void _handlePointerUp(int pointer) {
+    _activePointers.remove(pointer);
+    if (_activePointers.length < 2) {
+      _multiPrevFocalLocal = null;
+      _multiPrevSpan = null;
+    }
+    if (_activePointers.isEmpty && _pointerOnElement) {
+      setState(() => _pointerOnElement = false);
+    }
+  }
+
+  void _handlePointerSignal(PointerSignalEvent event, bool viewerActive) {
+    if (event is! PointerScrollEvent) return;
+    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
+    final zoomModifier =
+        pressed.contains(LogicalKeyboardKey.controlLeft) ||
+            pressed.contains(LogicalKeyboardKey.controlRight) ||
+            pressed.contains(LogicalKeyboardKey.metaLeft) ||
+            pressed.contains(LogicalKeyboardKey.metaRight);
+
+    if (zoomModifier || !viewerActive) {
+      final factor = math.exp(-event.scrollDelta.dy * 0.002);
+      final currentScale = _viewController.value.getMaxScaleOnAxis();
+      final sceneFocal = _viewController.toScene(event.localPosition);
+      _setMatrixAround(
+        scale: currentScale * factor,
+        viewportFocal: event.localPosition,
+        sceneFocal: sceneFocal,
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------- build
+
   @override
   Widget build(BuildContext context) {
     final ctrl = widget.controller;
     final page = ctrl.activePage;
-    final pxPerMm = AppConstants.basePxPerMm * ctrl.zoom;
+    const pxPerMm = AppConstants.basePxPerMm;
     final pageW = page.widthMm * pxPerMm;
     final pageH = page.heightMm * pxPerMm;
     final colors = context.appColors;
+    final screenScale = _lastKnownScale;
 
     final editingMatches = ctrl.editingElementId == null
         ? const <DocElement>[]
@@ -99,143 +298,282 @@ class _EditorCanvasState extends State<EditorCanvas> {
     final editingTable = _tableBeingEdited(ctrl, page);
     _syncCellController(editingTable, ctrl);
 
-    return Container(
-      key: const ValueKey('editor-canvas'),
-      color: colors.canvasBackdrop,
-      child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.delete): _DeleteSelectionIntent(),
-          SingleActivator(LogicalKeyboardKey.backspace):
-              _DeleteSelectionIntent(),
-          SingleActivator(LogicalKeyboardKey.escape): _StopEditingIntent(),
-        },
-        child: Actions(
-          actions: {
-            _DeleteSelectionIntent: CallbackAction<_DeleteSelectionIntent>(
-              onInvoke: (_) {
-                if (ctrl.editingElementId != null ||
-                    ctrl.isEditingTableCell) {
-                  return null;
-                }
-                ctrl.deleteSelected();
-                return null;
-              },
+    // External zoom buttons (zoomIn / zoomOut / resetZoom) update the matrix.
+    if ((ctrl.zoom - _lastKnownScale).abs() > 0.004) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (widget.controller.zoom == 1.0 &&
+            (_lastKnownScale - 1.0).abs() > 0.004 &&
+            _viewportSize.width < 700) {
+          _fitPage(widthOnly: true);
+        } else if ((widget.controller.zoom - _lastKnownScale).abs() > 0.004) {
+          _applyExternalZoom(widget.controller.zoom);
+        }
+      });
+    }
+
+    final viewerActive = _viewerGesturesEnabled(ctrl);
+
+    final pageContent = Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (ctrl.showRulers)
+            Padding(
+              padding: const EdgeInsets.only(right: 22),
+              child: _HorizontalRuler(
+                widthMm: page.widthMm,
+                pxPerMm: pxPerMm,
+              ),
             ),
-            _StopEditingIntent: CallbackAction<_StopEditingIntent>(
-              onInvoke: (_) {
-                ctrl.stopEditingText();
-                return null;
-              },
-            ),
-          },
-          child: InteractiveViewer(
-            minScale: 0.4,
-            maxScale: 3.0,
-            boundaryMargin: const EdgeInsets.all(160),
-            constrained: false,
-            child: Padding(
-              padding: const EdgeInsets.all(32),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (ctrl.showRulers)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 22),
-                      child: _HorizontalRuler(
-                        widthMm: page.widthMm,
-                        pxPerMm: pxPerMm,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (ctrl.showRulers)
+                _VerticalRuler(
+                  heightMm: page.heightMm,
+                  pxPerMm: pxPerMm,
+                ),
+              Container(
+                key: const ValueKey('page-paper'),
+                width: pageW,
+                height: pageH,
+                decoration: BoxDecoration(
+                  color: page.backgroundColor,
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x33000000),
+                      blurRadius: 16,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Empty-paper tap target sits *behind* all elements so it
+                    // never fires when touching an element or resize handle.
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTapUp: (_) => ctrl.deselectAndCommit(),
                       ),
                     ),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (ctrl.showRulers)
-                        _VerticalRuler(
-                          heightMm: page.heightMm,
-                          pxPerMm: pxPerMm,
-                        ),
-                      GestureDetector(
-                        onTapDown: (_) => ctrl.stopEditingText(),
-                        child: Container(
-                          width: pageW,
-                          height: pageH,
-                          decoration: BoxDecoration(
-                            color: page.backgroundColor,
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x33000000),
-                                blurRadius: 16,
-                                offset: Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              // Unified Rendering Engine output
-                              Positioned.fill(
-                                child: CustomPaint(
-                                  painter: DocumentPagePainter(
-                                    page: page,
-                                    pxPerMm: pxPerMm,
-                                    includeEditorGuides: true,
-                                    showGrid: ctrl.showGrid,
-                                    gridSizeMm: ctrl.gridSizeMm,
-                                    showMargins: ctrl.showMargins,
-                                    editingElementId: ctrl.editingElementId,
-                                    tableEditState: editingTable == null
-                                        ? null
-                                        : TableEditState(
-                                            elementId: editingTable.id,
-                                            row: ctrl.tableEditingRow ?? 0,
-                                            col: ctrl.tableEditingCol ?? 0,
-                                          ),
+
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: CustomPaint(
+                          repaint: DocumentRenderer.cacheRevision,
+                          painter: DocumentPagePainter(
+                            page: page,
+                            pxPerMm: pxPerMm,
+                            includeEditorGuides: true,
+                            showGrid: ctrl.showGrid,
+                            gridSizeMm: ctrl.gridSizeMm,
+                            showMargins: ctrl.showMargins,
+                            editingElementId: ctrl.editingElementId,
+                            tableEditState: editingTable == null
+                                ? null
+                                : TableEditState(
+                                    elementId: editingTable.id,
+                                    row: ctrl.tableEditingRow ?? 0,
+                                    col: ctrl.tableEditingCol ?? 0,
                                   ),
-                                ),
-                              ),
-
-                              // Interactive hit targets & selection handles
-                              // Hidden elements are skipped, but the table
-                              // that owns the open cell editor is always kept
-                              // so the floating editor cannot be orphaned.
-                              for (final el in page.sortedElements)
-                                if (el.visible || editingTable?.id == el.id)
-                                  ..._buildElementOverlay(
-                                    el,
-                                    pxPerMm,
-                                    ctrl,
-                                  ),
-
-                              // Live In-Place Arabic Text Editor
-                              if (editingEl != null)
-                                _buildInlineTextEditor(
-                                  editingEl,
-                                  pxPerMm,
-                                  ctrl,
-                                  pageH,
-                                ),
-
-                              // Floating table cell editor + typing bubble
-                              if (editingTable != null)
-                                _buildCellEditorBubble(
-                                  editingTable,
-                                  pxPerMm,
-                                  ctrl,
-                                  pageH,
-                                  pageW,
-                                ),
-                            ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
-                ],
+                    ),
+
+                    for (final el in page.sortedElements)
+                      if (el.visible || editingTable?.id == el.id)
+                        ..._buildElementOverlay(
+                          el,
+                          pxPerMm,
+                          ctrl,
+                          screenScale,
+                        ),
+
+                    if (editingEl != null)
+                      _buildInlineTextEditor(
+                        editingEl,
+                        pxPerMm,
+                        ctrl,
+                        pageH,
+                      ),
+
+                    if (editingTable != null)
+                      _buildCellEditorBubble(
+                        editingTable,
+                        pxPerMm,
+                        ctrl,
+                        pageH,
+                        pageW,
+                        screenScale,
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
+        final rulerW = ctrl.showRulers ? 22.0 : 0.0;
+        final rulerH = ctrl.showRulers ? 20.0 : 0.0;
+        _contentSize = Size(pageW + 32 + rulerW, pageH + 32 + rulerH);
+
+        if (!_didInitialFit && _viewportSize.width > 0) {
+          _didInitialFit = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _fitPage();
+          });
+        }
+
+        return Container(
+          key: const ValueKey('editor-canvas'),
+          color: colors.canvasBackdrop,
+          child: Shortcuts(
+            shortcuts: const {
+              SingleActivator(LogicalKeyboardKey.delete):
+                  _DeleteSelectionIntent(),
+              SingleActivator(LogicalKeyboardKey.backspace):
+                  _DeleteSelectionIntent(),
+              SingleActivator(LogicalKeyboardKey.escape): _StopEditingIntent(),
+              SingleActivator(LogicalKeyboardKey.keyV): _SelectToolIntent(),
+              SingleActivator(LogicalKeyboardKey.keyH): _PanToolIntent(),
+            },
+            child: Actions(
+              actions: {
+                _DeleteSelectionIntent:
+                    CallbackAction<_DeleteSelectionIntent>(
+                  onInvoke: (_) {
+                    if (ctrl.editingElementId != null ||
+                        ctrl.isEditingTableCell) {
+                      return null;
+                    }
+                    ctrl.deleteSelected();
+                    return null;
+                  },
+                ),
+                _StopEditingIntent: CallbackAction<_StopEditingIntent>(
+                  onInvoke: (_) {
+                    ctrl.deselectAndCommit();
+                    return null;
+                  },
+                ),
+                _SelectToolIntent: CallbackAction<_SelectToolIntent>(
+                  onInvoke: (_) {
+                    ctrl.activateSelectTool();
+                    return null;
+                  },
+                ),
+                _PanToolIntent: CallbackAction<_PanToolIntent>(
+                  onInvoke: (_) {
+                    ctrl.activatePanTool();
+                    return null;
+                  },
+                ),
+              },
+              child: Listener(
+                behavior: HitTestBehavior.opaque,
+                onPointerDown: _handlePointerDown,
+                onPointerMove: (e) => _handlePointerMove(e, viewerActive),
+                onPointerUp: (e) => _handlePointerUp(e.pointer),
+                onPointerCancel: (e) => _handlePointerUp(e.pointer),
+                onPointerSignal: (e) => _handlePointerSignal(e, viewerActive),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onDoubleTap: () {
+                          if (ctrl.selectedIds.isEmpty ||
+                              ctrl.canvasTool == CanvasTool.pan) {
+                            _fitPage();
+                          }
+                        },
+                        child: ClipRect(
+                          // A single stable InteractiveViewer subtree is kept
+                          // at all times so inline text/cell editors never lose
+                          // focus when locking the page. When locked, both pan
+                          // and scale recognizers are disabled (zero gesture
+                          // claims), so dragging/resizing an element can never
+                          // move the page; our outer Listener still drives
+                          // two-finger pan/pinch via _viewController.
+                          child: InteractiveViewer(
+                            key: const ValueKey('canvas-viewer'),
+                            transformationController: _viewController,
+                            alignment: Alignment.topLeft,
+                            minScale: _minScale,
+                            maxScale: _maxScale,
+                            boundaryMargin:
+                                const EdgeInsets.all(double.infinity),
+                            constrained: false,
+                            panEnabled: viewerActive,
+                            scaleEnabled: viewerActive,
+                            child: pageContent,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (ctrl.canvasTool == CanvasTool.select &&
+                        ctrl.selectedIds.isNotEmpty)
+                      Positioned(
+                        left: 8,
+                        right: 8,
+                        bottom: 8,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              key: const ValueKey('page-locked-hint'),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.toolbar.withValues(alpha: 0.92),
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: colors.border),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.lock_outline,
+                                    size: 12,
+                                    color: colors.secondaryText,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Flexible(
+                                    child: Text(
+                                      'الورقة مثبتة للتحكم بالعنصر • اسحب بإصبعين أو استخدم أداة اليد لتحريكها',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        color: colors.secondaryText,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -252,7 +590,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
       width: editingEl.width * pxPerMm,
       height: (editingEl.height * pxPerMm).clamp(36.0, pageH),
       child: Material(
-        color: Colors.white.withValues(alpha: 0.93),
+        color: Colors.white.withValues(alpha: 0.95),
         child: Container(
           decoration: BoxDecoration(
             border: Border.all(color: const Color(0xFFB89146), width: 2),
@@ -299,56 +637,51 @@ class _EditorCanvasState extends State<EditorCanvas> {
     );
   }
 
-  /// Floating editor for the active table cell.
-  ///
-  /// The editor is wider than the cell itself (min 260 px on screen) and grows
-  /// with the typed text, so long values never disappear behind the neighbouring
-  /// grid lines while typing — requirement 8.3.
+  /// Floating editor for the active table cell (constant ~300px screen width).
   Widget _buildCellEditorBubble(
     DocElement table,
     double pxPerMm,
     DocumentController ctrl,
     double pageH,
     double pageW,
+    double screenScale,
   ) {
     final row = ctrl.tableEditingRow ?? 0;
     final col = ctrl.tableEditingCol ?? 0;
     final cell = table.tableCellRectMm(row, col);
+    final safeScale = screenScale.clamp(0.2, 4.0);
     final baseFont = (table.tableFontSizeMm * pxPerMm).clamp(11.0, 42.0);
-    // Keep the bubble inside the viewport, not merely inside the page: zooming
-    // in shrinks the page the user perceives, so a 300px bubble would overflow.
-    final viewport = MediaQuery.maybeSizeOf(context) ?? Size(pageW, pageH);
-    const bubbleWidth = 300.0;
-    const bubbleMaxHeight = 190.0;
-    final maxLeft =
-        math.max(0.0, viewport.width - bubbleWidth - 16).clamp(0.0, pageW).toDouble();
-    // The bubble is clipped by the page Stack, so its top must leave room for
-    // its own height. Clamping to `pageH` alone overflowed the canvas whenever
-    // the edited cell sat low on the sheet.
-    final maxTop =
-        math.max(0.0, pageH - bubbleMaxHeight - 6).toDouble();
+    final bubbleWidth =
+        math.min(300.0 / safeScale, math.max(120.0, pageW - 12)).toDouble();
+    final bubbleMaxHeight = (190.0 / safeScale)
+        .clamp(80.0, math.max(80.0, pageH - 12))
+        .toDouble();
+    final maxLeft = math.max(0.0, pageW - bubbleWidth - 6).toDouble();
+    final maxTop = math.max(0.0, pageH - bubbleMaxHeight - 6).toDouble();
     final bubbleLeft = (cell.left * pxPerMm).clamp(0.0, maxLeft).toDouble();
-    // Prefer below the cell; flip above it when there is no room.
-    final below = cell.bottom * pxPerMm + 6;
-    final above = cell.top * pxPerMm - bubbleMaxHeight - 6;
+    final below = cell.bottom * pxPerMm + 6 / safeScale;
+    final above = cell.top * pxPerMm - bubbleMaxHeight - 6 / safeScale;
     final bubbleTop = (below <= maxTop || above < 0 ? below : above)
         .clamp(0.0, maxTop)
         .toDouble();
 
     final colors = Theme.of(context).colorScheme;
+    final uiScale = (1.0 / safeScale).clamp(0.5, 4.0);
 
     return Positioned(
       key: ValueKey('cell-editor-${table.id}-$row-$col'),
       left: bubbleLeft,
       top: bubbleTop,
       width: bubbleWidth,
-      child: Material(
+      child: Transform.scale(
+        scale: 1.0,
+        child: Material(
           elevation: 8,
           borderRadius: BorderRadius.circular(10),
           color: colors.surface,
           shadowColor: Colors.black45,
           child: Container(
-            padding: const EdgeInsets.all(8),
+            padding: EdgeInsets.all(8 * uiScale.clamp(0.7, 2.5)),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: colors.primary, width: 1.4),
@@ -378,11 +711,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
                     ),
                   ],
                 ),
-                // The live cell face: perfectly matches the grid cell style.
                 Container(
-                  constraints: const BoxConstraints(
+                  constraints: BoxConstraints(
                     minHeight: 30,
-                    maxHeight: bubbleMaxHeight - 70,
+                    maxHeight: math.max(40, bubbleMaxHeight - 75),
                   ),
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -427,17 +759,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  'يزداد حجم الجدول تلقائياً بحسب النص — التعديل يعود للمحرر بعد إنهاء التحرير.',
-                  style: TextStyle(
-                    fontSize: 10,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
               ],
             ),
           ),
+        ),
       ),
     );
   }
@@ -446,96 +771,164 @@ class _EditorCanvasState extends State<EditorCanvas> {
     DocElement el,
     double pxPerMm,
     DocumentController ctrl,
+    double screenScale,
   ) {
     final isSelected = ctrl.selectedIds.contains(el.id);
     final isEditing = ctrl.editingElementId == el.id;
+    final isPanMode = ctrl.canvasTool == CanvasTool.pan;
     final overlay = <Widget>[];
     if (isEditing) return overlay;
 
-    // While a cell of this table is being edited, keep the hit target alive
-    // (so neighbouring cells stay clickable) but do not steal focus.
     final outOfBounds = ctrl.isElementOutOfBounds(el);
     final borderColor = outOfBounds
         ? Colors.red
         : (el.locked ? Colors.orange : const Color(0xFF1976D2));
 
+    // Full-page decorative frames & unfilled border shapes must not swallow
+    // taps meant for the text inside them until the frame itself is selected.
+    final borderOnlyHit = !isSelected &&
+        (el.type == ElementType.frame ||
+            (el.type == ElementType.shape &&
+                el.fillColor.a == 0 &&
+                (el.shapeKind == ShapeKind.ornateFrame ||
+                    el.shapeKind == ShapeKind.doubleFrame)));
+    final borderSlop = (18.0 / screenScale).clamp(6.0, 28.0);
+
+    final widthPx = (el.width * pxPerMm).clamp(12.0, 6000.0);
+    final heightPx = (el.height * pxPerMm).clamp(10.0, 6000.0);
+    final minTouch = 28.0 / screenScale;
+
     overlay.add(
       Positioned(
+        key: ValueKey('element-overlay-${el.id}'),
         left: el.x * pxPerMm,
         top: el.y * pxPerMm,
-        width: (el.width * pxPerMm).clamp(12.0, 6000.0),
-        height: (el.height * pxPerMm).clamp(10.0, 6000.0),
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onTapDown: (_) {
-            if (!isSelected) ctrl.selectElement(el.id);
-          },
-          onTapUp: (details) {
-            // Tables: a tap directly opens the floating cell editor on the
-            // cell under the finger — no hidden dialog needed. Using `onTapUp`
-            // (not `onTapDown`) keeps drags for moving the table instead.
-            if (el.type == ElementType.table && !el.locked) {
-              final local = details.localPosition / pxPerMm;
-              final cell = _cellAt(el, local.dx, local.dy);
-              ctrl.selectElement(el.id);
-              ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
-            } else {
-              ctrl.selectElement(el.id);
-            }
-          },
-          onDoubleTap: () {
-            if (el.locked) return;
-            if (el.type == ElementType.text) {
-              ctrl.startEditingText(el.id);
-            }
-          },
-          onPanStart: (_) {
-            if (!isSelected) ctrl.selectElement(el.id);
-            if (!el.locked) ctrl.recordSnapshotForDragStart();
-          },
-          onPanUpdate: (details) {
-            if (el.locked) return;
-            ctrl.moveSelectedBy(
-              details.delta.dx / pxPerMm,
-              details.delta.dy / pxPerMm,
-              recordHistory: false,
-            );
-          },
-          onPanEnd: (_) {
-            if (el.locked || !ctrl.snapToGrid) return;
-            final current = ctrl.activePage.elements
-                .where((e) => e.id == el.id)
-                .firstOrNull;
-            if (current != null) {
-              ctrl.updateElement(
-                current.copyWith(
-                  x: ctrl.snapValue(current.x),
-                  y: ctrl.snapValue(current.y),
-                ),
-                recordHistory: false,
-              );
-            }
-          },
-          child: Stack(
-            clipBehavior: Clip.none,
-            children: [
-              if (isSelected)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        border: Border.all(color: borderColor, width: 1.5),
+        width: widthPx,
+        height: heightPx,
+        child: IgnorePointer(
+          ignoring: isPanMode,
+          child: _BorderOnlyHitBox(
+            borderOnly: borderOnlyHit,
+            slop: borderSlop,
+            child: Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerDown: (_) => _markElementPointerDown(),
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTapDown: (_) => _markElementPointerDown(),
+                onTapUp: (details) {
+                  _endManipulation();
+                  if (el.type == ElementType.table && !el.locked) {
+                    if (!isSelected || ctrl.isEditingTableCell) {
+                      // First tap selects the table (and shows resize handles);
+                      // a second tap on the already-selected table edits cells.
+                      if (ctrl.tableEditingElementId != el.id) {
+                        ctrl.selectElement(el.id);
+                      }
+                      if (isSelected) {
+                        final local = details.localPosition / pxPerMm;
+                        final cell = _cellAt(el, local.dx, local.dy);
+                        ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
+                      }
+                    } else {
+                      final local = details.localPosition / pxPerMm;
+                      final cell = _cellAt(el, local.dx, local.dy);
+                      ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
+                    }
+                  } else {
+                    if (!isSelected) ctrl.selectElement(el.id);
+                  }
+                },
+                onDoubleTapDown: (d) => _lastDoubleTapLocal = d.localPosition,
+                onDoubleTap: () {
+                  if (el.locked) return;
+                  if (el.type == ElementType.text) {
+                    ctrl.startEditingText(el.id);
+                  } else if (el.type == ElementType.table) {
+                    final local =
+                        (_lastDoubleTapLocal ?? Offset.zero) / pxPerMm;
+                    final cell = _cellAt(el, local.dx, local.dy);
+                    ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
+                  }
+                },
+                onPanStart: (_) {
+                  _beginManipulation();
+                  if (!isSelected) ctrl.selectElement(el.id);
+                  if (!el.locked) ctrl.recordSnapshotForDragStart();
+                },
+                onPanUpdate: (details) {
+                  if (el.locked) return;
+                  ctrl.moveSelectedBy(
+                    details.delta.dx / pxPerMm,
+                    details.delta.dy / pxPerMm,
+                    recordHistory: false,
+                  );
+                },
+                onPanEnd: (_) {
+                  _endManipulation();
+                  _snapSelectedPosition(ctrl);
+                },
+                onPanCancel: _endManipulation,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Minimum touch target for very thin lines / small icons.
+                    if (!isSelected && (widthPx < minTouch || heightPx < minTouch))
+                      Positioned.fill(
+                        child: OverflowBox(
+                          minWidth: minTouch,
+                          minHeight: minTouch,
+                          maxWidth: math.max(widthPx, minTouch),
+                          maxHeight: math.max(heightPx, minTouch),
+                          child: const SizedBox.expand(),
+                        ),
                       ),
-                    ),
-                  ),
+                    if (isSelected)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              border: Border.all(
+                                color: borderColor,
+                                width: (1.5 / screenScale).clamp(0.8, 6.0),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (isSelected && !el.locked)
+                      ..._resizeHandles(
+                        el,
+                        ctrl,
+                        borderColor,
+                        pxPerMm,
+                        screenScale,
+                      ),
+                  ],
                 ),
-              if (isSelected && !el.locked) ..._resizeHandles(el, ctrl, borderColor),
-            ],
+              ),
+            ),
           ),
         ),
       ),
     );
     return overlay;
+  }
+
+  void _snapSelectedPosition(DocumentController ctrl) {
+    if (!ctrl.snapToGrid) return;
+    final updates = <DocElement>[];
+    for (final el in ctrl.selectedElements) {
+      if (el.locked) continue;
+      final sx = ctrl.snapValue(el.x);
+      final sy = ctrl.snapValue(el.y);
+      if ((sx - el.x).abs() > 0.01 || (sy - el.y).abs() > 0.01) {
+        updates.add(el.copyWith(x: sx, y: sy));
+      }
+    }
+    for (final u in updates) {
+      ctrl.updateElement(u, recordHistory: false);
+    }
   }
 
   (int, int) _cellAt(DocElement table, double dx, double dy) {
@@ -545,114 +938,246 @@ class _EditorCanvasState extends State<EditorCanvas> {
     var col = 0;
     for (var i = 0; i < widths.length; i++) {
       acc += widths[i];
-      if (dx <= acc) {
-        col = i;
-        break;
-      }
       col = i;
+      if (dx <= acc) break;
     }
     acc = 0.0;
     var row = 0;
     for (var i = 0; i < heights.length; i++) {
       acc += heights[i];
-      if (dy <= acc) {
-        row = i;
-        break;
-      }
       row = i;
+      if (dy <= acc) break;
     }
     return (row, col);
   }
 
-  /// Eight free-form resize handles (four corners + four edges).
+  /// Eight finger-friendly resize handles (four corners + four edges).
+  ///
+  /// Every handle exposes a ≥ 34 logical-pixel *screen* hit box regardless of
+  /// zoom level, while drawing a crisp ~11px dot, so touch resizing works
+  /// reliably even when the A4 sheet is fitted to a phone screen.
   List<Widget> _resizeHandles(
     DocElement el,
     DocumentController ctrl,
     Color borderColor,
+    double pxPerMm,
+    double screenScale,
   ) {
-    const double handle = 13.0;
-    const double b = handle / 2;
+    final safeScale = screenScale.clamp(0.2, 4.0);
+    final cornerHit = 36.0 / safeScale;
+    final edgeHit = 34.0 / safeScale;
+    final edgeThin = 28.0 / safeScale;
+    final cornerDot = 11.0 / safeScale;
+    final edgeDot = 9.0 / safeScale;
+    final stroke = (2.0 / safeScale).clamp(1.0, 6.0);
 
-    Widget dot(Set<ResizeEdge> edges, {MouseCursor? cursor, double size = handle}) {
-      return MouseRegion(
-        cursor: cursor ?? SystemMouseCursors.resizeUpLeftDownRight,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onPanStart: (_) => ctrl.recordSnapshotForDragStart(),
-          onPanUpdate: (d) => _applyResize(el, ctrl, edges, d.delta),
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              border: Border.all(color: borderColor, width: 2),
-              shape: BoxShape.circle,
+    Widget dot(
+      String name,
+      Set<ResizeEdge> edges, {
+      required MouseCursor cursor,
+      required double hitW,
+      required double hitH,
+      required double visualSize,
+      bool circle = true,
+    }) {
+      return Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _markElementPointerDown(),
+        child: MouseRegion(
+          cursor: cursor,
+          child: GestureDetector(
+            key: ValueKey('resize-handle-${el.id}-$name'),
+            behavior: HitTestBehavior.opaque,
+            onPanStart: (_) {
+              _beginManipulation();
+              ctrl.recordSnapshotForDragStart();
+            },
+            onPanUpdate: (d) {
+              final current = ctrl.activePage.elements
+                      .where((e) => e.id == el.id)
+                      .firstOrNull ??
+                  el;
+              _applyResize(current, ctrl, edges, d.delta, pxPerMm);
+            },
+            onPanEnd: (_) {
+              _endManipulation();
+              _snapResizedEdges(ctrl, el.id, edges);
+            },
+            onPanCancel: _endManipulation,
+            child: SizedBox(
+              width: hitW,
+              height: hitH,
+              child: Center(
+                child: Container(
+                  width: visualSize,
+                  height: visualSize,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: borderColor, width: stroke),
+                    shape: circle ? BoxShape.circle : BoxShape.rectangle,
+                    borderRadius:
+                        circle ? null : BorderRadius.circular(2 / safeScale),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.18),
+                        blurRadius: 2 / safeScale,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
           ),
         ),
       );
     }
 
+    final ch = cornerHit / 2;
     return [
-      Positioned(left: -b, top: -b, child: dot({ResizeEdge.left, ResizeEdge.top},
-          cursor: SystemMouseCursors.resizeUpLeft)),
       Positioned(
-        right: -b,
-        top: -b,
-        child: dot({ResizeEdge.right, ResizeEdge.top},
-            cursor: SystemMouseCursors.resizeUpRight),
-      ),
-      Positioned(
-        left: -b,
-        bottom: -b,
-        child: dot({ResizeEdge.left, ResizeEdge.bottom},
-            cursor: SystemMouseCursors.resizeDownLeft),
-      ),
-      Positioned(
-        right: -b,
-        bottom: -b,
-        child: dot({ResizeEdge.right, ResizeEdge.bottom},
-            cursor: SystemMouseCursors.resizeDownRight),
-      ),
-      Positioned(
-        left: -b,
-        top: 0,
-        bottom: 0,
-        child: Center(
-          child: dot({ResizeEdge.left},
-              cursor: SystemMouseCursors.resizeLeftRight,
-              size: 10),
+        left: -ch,
+        top: -ch,
+        child: dot(
+          'topLeft',
+          const {ResizeEdge.left, ResizeEdge.top},
+          cursor: SystemMouseCursors.resizeUpLeft,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
         ),
       ),
       Positioned(
-        right: -b,
+        right: -ch,
+        top: -ch,
+        child: dot(
+          'topRight',
+          const {ResizeEdge.right, ResizeEdge.top},
+          cursor: SystemMouseCursors.resizeUpRight,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
+        ),
+      ),
+      Positioned(
+        left: -ch,
+        bottom: -ch,
+        child: dot(
+          'bottomLeft',
+          const {ResizeEdge.left, ResizeEdge.bottom},
+          cursor: SystemMouseCursors.resizeDownLeft,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
+        ),
+      ),
+      Positioned(
+        right: -ch,
+        bottom: -ch,
+        child: dot(
+          'bottomRight',
+          const {ResizeEdge.right, ResizeEdge.bottom},
+          cursor: SystemMouseCursors.resizeDownRight,
+          hitW: cornerHit,
+          hitH: cornerHit,
+          visualSize: cornerDot,
+        ),
+      ),
+      // Edge handles use non-negative tight Positioned bounds + Center so very
+      // thin elements (e.g. a 1.5 mm separator line) never produce negative
+      // layout constraints while still offering a full 28–34 px hit strip.
+      Positioned(
+        left: -edgeThin / 2,
         top: 0,
         bottom: 0,
         child: Center(
-          child: dot({ResizeEdge.right},
-              cursor: SystemMouseCursors.resizeLeftRight,
-              size: 10),
+          child: dot(
+            'left',
+            const {ResizeEdge.left},
+            cursor: SystemMouseCursors.resizeLeftRight,
+            hitW: edgeThin,
+            hitH: edgeHit,
+            visualSize: edgeDot,
+            circle: false,
+          ),
+        ),
+      ),
+      Positioned(
+        right: -edgeThin / 2,
+        top: 0,
+        bottom: 0,
+        child: Center(
+          child: dot(
+            'right',
+            const {ResizeEdge.right},
+            cursor: SystemMouseCursors.resizeLeftRight,
+            hitW: edgeThin,
+            hitH: edgeHit,
+            visualSize: edgeDot,
+            circle: false,
+          ),
         ),
       ),
       Positioned(
         left: 0,
         right: 0,
-        top: -b,
+        top: -edgeThin / 2,
         child: Center(
-          child: dot({ResizeEdge.top},
-              cursor: SystemMouseCursors.resizeUpDown, size: 10),
+          child: dot(
+            'top',
+            const {ResizeEdge.top},
+            cursor: SystemMouseCursors.resizeUpDown,
+            hitW: edgeHit,
+            hitH: edgeThin,
+            visualSize: edgeDot,
+            circle: false,
+          ),
         ),
       ),
       Positioned(
         left: 0,
         right: 0,
-        bottom: -b,
+        bottom: -edgeThin / 2,
         child: Center(
-          child: dot({ResizeEdge.bottom},
-              cursor: SystemMouseCursors.resizeUpDown, size: 10),
+          child: dot(
+            'bottom',
+            const {ResizeEdge.bottom},
+            cursor: SystemMouseCursors.resizeUpDown,
+            hitW: edgeHit,
+            hitH: edgeThin,
+            visualSize: edgeDot,
+            circle: false,
+          ),
         ),
       ),
     ];
+  }
+
+  void _snapResizedEdges(
+    DocumentController ctrl,
+    String id,
+    Set<ResizeEdge> edges,
+  ) {
+    if (!ctrl.snapToGrid) return;
+    final el = ctrl.activePage.elements.where((e) => e.id == id).firstOrNull;
+    if (el == null) return;
+    var x1 = el.x;
+    var y1 = el.y;
+    var x2 = el.x + el.width;
+    var y2 = el.y + el.height;
+    if (edges.contains(ResizeEdge.left)) x1 = ctrl.snapValue(x1);
+    if (edges.contains(ResizeEdge.right)) x2 = ctrl.snapValue(x2);
+    if (edges.contains(ResizeEdge.top)) y1 = ctrl.snapValue(y1);
+    if (edges.contains(ResizeEdge.bottom)) y2 = ctrl.snapValue(y2);
+    final w = math.max(3.0, x2 - x1);
+    final h = math.max(3.0, y2 - y1);
+    if (el.type == ElementType.table) {
+      ctrl.resizeTableTo(el, x: x1, y: y1, width: w, height: h);
+    } else {
+      ctrl.updateElement(
+        el.copyWith(x: x1, y: y1, width: w, height: h),
+        recordHistory: false,
+      );
+    }
   }
 
   void _applyResize(
@@ -660,8 +1185,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
     DocumentController ctrl,
     Set<ResizeEdge> edges,
     Offset deltaPx,
+    double pxPerMm,
   ) {
-    final pxPerMm = AppConstants.basePxPerMm * ctrl.zoom;
     final dx = deltaPx.dx / pxPerMm;
     final dy = deltaPx.dy / pxPerMm;
     final page = ctrl.activePage;
@@ -680,6 +1205,10 @@ class _EditorCanvasState extends State<EditorCanvas> {
       final next = (w - dx).clamp(minSize, page.widthMm * 4);
       x = el.x + (w - next);
       w = next;
+      if (x < 0) {
+        w += x;
+        x = 0;
+      }
     } else if (right) {
       w = (w + dx).clamp(minSize, page.widthMm * 4);
     }
@@ -687,20 +1216,15 @@ class _EditorCanvasState extends State<EditorCanvas> {
       final next = (h - dy).clamp(minSize, page.heightMm * 4);
       y = el.y + (h - next);
       h = next;
+      if (y < 0) {
+        h += y;
+        y = 0;
+      }
     } else if (bottom) {
       h = (h + dy).clamp(minSize, page.heightMm * 4);
     }
-    if (x < 0) {
-      w += x;
-      x = 0;
-    }
-    if (y < 0) {
-      h += y;
-      y = 0;
-    }
 
     if (el.type == ElementType.table) {
-      // Tables keep proportional rows/columns while free-resized.
       ctrl.resizeTableTo(el, x: x, y: y, width: w, height: h);
       return;
     }
@@ -711,12 +1235,68 @@ class _EditorCanvasState extends State<EditorCanvas> {
   }
 }
 
+/// Hit-test proxy that lets taps in the interior of an unselected decorative
+/// frame pass straight through to the elements underneath it.
+class _BorderOnlyHitBox extends SingleChildRenderObjectWidget {
+  final bool borderOnly;
+  final double slop;
+
+  const _BorderOnlyHitBox({
+    required this.borderOnly,
+    required this.slop,
+    required super.child,
+  });
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderBorderOnlyHitBox(borderOnly: borderOnly, slop: slop);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderBorderOnlyHitBox renderObject,
+  ) {
+    renderObject
+      ..borderOnly = borderOnly
+      ..slop = slop;
+  }
+}
+
+class _RenderBorderOnlyHitBox extends RenderProxyBox {
+  bool borderOnly;
+  double slop;
+
+  _RenderBorderOnlyHitBox({required this.borderOnly, required this.slop});
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (borderOnly && size.width > slop * 2 && size.height > slop * 2) {
+      final nearHorizontalEdge =
+          position.dx <= slop || position.dx >= size.width - slop;
+      final nearVerticalEdge =
+          position.dy <= slop || position.dy >= size.height - slop;
+      if (!nearHorizontalEdge && !nearVerticalEdge) {
+        return false;
+      }
+    }
+    return super.hitTest(result, position: position);
+  }
+}
+
 class _DeleteSelectionIntent extends Intent {
   const _DeleteSelectionIntent();
 }
 
 class _StopEditingIntent extends Intent {
   const _StopEditingIntent();
+}
+
+class _SelectToolIntent extends Intent {
+  const _SelectToolIntent();
+}
+
+class _PanToolIntent extends Intent {
+  const _PanToolIntent();
 }
 
 extension _FirstOrNull<T> on Iterable<T> {

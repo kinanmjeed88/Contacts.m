@@ -47,6 +47,7 @@ class DocumentPreviewWidget extends StatelessWidget {
             ),
             child: CustomPaint(
               size: Size(w, h),
+              repaint: DocumentRenderer.cacheRevision,
               painter: DocumentPagePainter(
                 page: page,
                 pxPerMm: pxPerMm,

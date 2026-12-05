@@ -7,12 +7,14 @@ import '../../domain/document_models.dart';
 import '../../engine/document/document_controller.dart';
 import '../../engine/persistence/project_repository.dart';
 import '../../engine/rendering/document_renderer.dart';
+import '../../engine/templates/ministry_catalog.dart';
 import '../widgets/editor_canvas.dart';
 import '../widgets/element_properties_toolbar.dart';
 import '../widgets/export_dialog.dart';
 import '../widgets/frame_picker_dialog.dart';
 import '../widgets/inspector_panel.dart';
 import '../widgets/layers_sheet.dart';
+import '../widgets/official_logo_picker.dart';
 import '../widgets/table_editing_bar.dart';
 import '../widgets/text_formatting_toolbar.dart';
 
@@ -128,6 +130,9 @@ class _EditorScreenState extends State<EditorScreen> {
       ),
     );
     if (confirmed == true) {
+      final meta = _controller.document.metadata;
+      final ministryId = meta['ministryId'] as String?;
+      final spec = IraqiMinistryCatalog.byId(ministryId);
       final tpl = OfficialTemplate(
         id: const Uuid().v4(),
         name: nameCtrl.text.trim().isEmpty
@@ -136,6 +141,9 @@ class _EditorScreenState extends State<EditorScreen> {
         category: catCtrl.text.trim().isEmpty ? 'قوالبي' : catCtrl.text.trim(),
         description: 'قالب رسمي محفوظ من قبل المستخدم',
         isBuiltIn: false,
+        ministryId: ministryId,
+        ministryNameAr: spec?.nameAr,
+        directorateName: meta['directorateName'] as String?,
         document: _controller.document,
       );
       await widget.repository.saveCustomTemplate(tpl);
@@ -174,6 +182,181 @@ class _EditorScreenState extends State<EditorScreen> {
         );
       }
     }
+  }
+
+  Future<void> _pickAndInsertOfficialLogo() async {
+    final logo = await OfficialLogoPickerDialog.show(context);
+    if (logo == null || !mounted) return;
+    await DocumentRenderer.loadImage(logo.assetPath, isBundled: true);
+    if (!mounted) return;
+
+    final selected = _controller.primarySelectedElement;
+    if (selected != null &&
+        selected.type == ElementType.image &&
+        !selected.locked) {
+      // Replace the selected logo/watermark in place while preserving geometry.
+      _controller.updateElement(
+        selected.copyWith(
+          name: logo.nameAr,
+          imagePath: logo.assetPath,
+          isBundledAsset: true,
+          assetId: null,
+        ),
+      );
+      setState(() => _statusText = 'تم استبدال الشعار بـ ${logo.nameAr}');
+    } else {
+      final el = _controller.addImageElement(
+        imagePath: logo.assetPath,
+        isBundledAsset: true,
+        name: logo.nameAr,
+        x: 164,
+        y: 16,
+        width: 24,
+        height: 26,
+      );
+      // Tag header-placed logos so directorate switching recognises them.
+      if (el.y < 45) {
+        _controller.updateElement(el.copyWith(fieldKey: 'ministry_logo'));
+      }
+      setState(() => _statusText = 'تم إدراج ${logo.nameAr}');
+    }
+  }
+
+  void _showImageSourceSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.account_balance_outlined,
+                  color: AppTheme.accentGold),
+              title: const Text('الشعارات الرسمية العراقية'),
+              subtitle: Text(
+                _controller.primarySelectedElement?.type == ElementType.image
+                    ? 'استبدال الصورة المحددة بشعار وزارة أو نسر الجمهورية'
+                    : 'إدراج شعار وزارة أو هيئة أو نسر الجمهورية (دون إنترنت)',
+              ),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pickAndInsertOfficialLogo();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.upload_file_outlined),
+              title: const Text('استيراد صورة من الجهاز'),
+              subtitle: const Text('شعار مخصص، ختم، توقيع أو صورة مرفقة'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _pickAndInsertImage();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showDirectorateSwitcher() {
+    final ministryId = _controller.document.metadata['ministryId'] as String?;
+    final spec = IraqiMinistryCatalog.byId(ministryId);
+    if (spec == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('هذا الكتاب غير مرتبط بوزارة من الدليل الوزاري.'),
+        ),
+      );
+      return;
+    }
+    final currentDirId =
+        _controller.document.metadata['directorateId'] as String?;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.of(ctx).size.height * 0.7,
+          ),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.only(bottom: 12),
+            children: [
+              ListTile(
+                leading: Image.asset(
+                  spec.logoAsset,
+                  width: 34,
+                  height: 34,
+                  fit: BoxFit.contain,
+                ),
+                title: Text(
+                  'إصدار الكتاب باسم تشكيلات ${spec.nameAr}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                subtitle: const Text(
+                  'يُحدَّث عنوان الجهة العربي والإنجليزي والتذييل فوراً في الصفحة الحالية',
+                ),
+              ),
+              const Divider(height: 1),
+              RadioListTile<String>(
+                value: 'hq',
+                groupValue: currentDirId ?? 'hq',
+                title: Text('مركز ${spec.isMinistry ? 'الوزارة' : 'الهيئة'}'),
+                subtitle: Text(spec.nameAr),
+                onChanged: (_) {
+                  Navigator.of(ctx).pop();
+                  _applyDirectorateChoice(spec, null);
+                },
+              ),
+              for (final d in spec.directorates)
+                RadioListTile<String>(
+                  value: d.id,
+                  groupValue: currentDirId ?? 'hq',
+                  title: Text(d.nameAr),
+                  subtitle: Text('${d.nameEn} • ${d.headTitleAr}'),
+                  onChanged: (_) {
+                    Navigator.of(ctx).pop();
+                    _applyDirectorateChoice(spec, d);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _applyDirectorateChoice(
+    IraqiMinistrySpec spec,
+    IraqiDirectorateSpec? d,
+  ) {
+    final arHeader = d == null
+        ? 'جمهورية العراق\n${spec.nameAr}'
+        : 'جمهورية العراق\n${spec.nameAr}\n${d.nameAr}';
+    final enHeader = d == null
+        ? 'Republic of Iraq\n${spec.nameEn}'
+        : 'Republic of Iraq\n${spec.nameEn}\n${d.nameEn}';
+    final footer =
+        '${d == null ? 'بغداد - جمهورية العراق' : 'بغداد - ${d.nameAr}'}  •  '
+        'البريد الرسمي: info@${spec.domain}  •  ${spec.website}';
+
+    _controller.applyDirectorateHeader(
+      directorateId: d?.id ?? 'hq',
+      directorateAr: arHeader,
+      directorateLabelAr: d?.nameAr ?? spec.nameAr,
+      headerEn: enHeader,
+      footerText: footer,
+    );
+    setState(() {
+      _statusText = d == null
+          ? 'تم اعتماد ترويسة مركز ${spec.nameAr}'
+          : 'تم اعتماد ترويسة ${d.nameAr}';
+    });
   }
 
   Future<void> _addTable() async {
@@ -443,9 +626,10 @@ class _EditorScreenState extends State<EditorScreen> {
             ListTile(
               leading: const Icon(Icons.add_photo_alternate_outlined),
               title: const Text('شعار / ختم / صورة'),
+              subtitle: const Text('شعارات الوزارات الرسمية أو صورة من الجهاز'),
               onTap: () {
                 Navigator.of(ctx).pop();
-                _pickAndInsertImage();
+                _showImageSourceSheet();
               },
             ),
             const SizedBox(height: 8),
@@ -457,6 +641,10 @@ class _EditorScreenState extends State<EditorScreen> {
 
   Widget _buildQuickToolsBar() {
     final colors = context.appColors;
+    final docSpec = IraqiMinistryCatalog.byId(
+      _controller.document.metadata['ministryId'] as String?,
+    );
+    final dirName = _controller.document.metadata['directorateName'] as String?;
     return Container(
       height: 44,
       color: colors.toolbar,
@@ -464,6 +652,13 @@ class _EditorScreenState extends State<EditorScreen> {
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
+          if (docSpec != null)
+            _toolChip(
+              icon: Icons.account_tree_outlined,
+              label: dirName ?? 'الجهة / الدائرة التابعة',
+              selected: dirName != null && dirName != docSpec.nameAr,
+              onTap: _showDirectorateSwitcher,
+            ),
           _toolChip(
             icon: Icons.text_fields,
             label: 'إضافة نص',
@@ -472,7 +667,7 @@ class _EditorScreenState extends State<EditorScreen> {
           _toolChip(
             icon: Icons.image_outlined,
             label: 'شعار / ختم / صورة',
-            onTap: _pickAndInsertImage,
+            onTap: _showImageSourceSheet,
           ),
           _toolChip(
             icon: Icons.horizontal_rule,
@@ -538,71 +733,135 @@ class _EditorScreenState extends State<EditorScreen> {
     );
   }
 
+  Widget _railToolButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+    bool selected = false,
+  }) {
+    final colors = context.appColors;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: IconButton(
+        key: ValueKey('rail-$tooltip'),
+        icon: Icon(icon, size: 21),
+        tooltip: tooltip,
+        isSelected: selected,
+        color: selected ? colors.primary : colors.secondaryText,
+        style: IconButton.styleFrom(
+          backgroundColor:
+              selected ? colors.primary.withValues(alpha: 0.16) : null,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+            side: selected
+                ? BorderSide(color: colors.primary.withValues(alpha: 0.55))
+                : BorderSide.none,
+          ),
+        ),
+        onPressed: onPressed,
+      ),
+    );
+  }
+
   Widget _buildElementToolbox() {
     final colors = context.appColors;
+    final isSelect = _controller.canvasTool == CanvasTool.select;
     return Container(
-      width: 54,
+      width: 56,
       color: colors.toolbar,
-      child: Column(
-        children: [
-          const SizedBox(height: 8),
-          IconButton(
-            icon: const Icon(Icons.near_me_outlined),
-            tooltip: 'تحديد وتحريك',
-            onPressed: _controller.stopEditingText,
+      child: SingleChildScrollView(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.of(context).size.height - 260,
           ),
-          IconButton(
-            icon: const Icon(Icons.title),
-            tooltip: 'نص جديد',
-            onPressed: () => _controller.addTextElement(),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const SizedBox(height: 8),
+              _railToolButton(
+                icon: Icons.near_me_outlined,
+                tooltip: 'تحديد وتحريك (V)',
+                selected: isSelect,
+                onPressed: () {
+                  _controller.activateSelectTool();
+                  setState(() {
+                    _statusText =
+                        'أداة التحديد: اختر أي عنصر لتحريكه أو تغيير حجمه مع تثبيت الورقة';
+                  });
+                },
+              ),
+              _railToolButton(
+                icon: Icons.pan_tool_outlined,
+                tooltip: 'تحريك الصفحة (H)',
+                selected: !isSelect,
+                onPressed: () {
+                  _controller.activatePanTool();
+                  setState(() {
+                    _statusText =
+                        'أداة اليد: اسحب لتحريك الورقة وقرّب/بعّد بحرية';
+                  });
+                },
+              ),
+              const Divider(indent: 10, endIndent: 10, height: 12),
+              _railToolButton(
+                icon: Icons.title,
+                tooltip: 'نص جديد',
+                onPressed: () => _controller.addTextElement(),
+              ),
+              _railToolButton(
+                icon: Icons.add_photo_alternate_outlined,
+                tooltip: 'إدراج صورة / شعار',
+                onPressed: _showImageSourceSheet,
+              ),
+              _railToolButton(
+                icon: Icons.account_balance_outlined,
+                tooltip: 'الشعارات الرسمية للوزارات',
+                onPressed: _pickAndInsertOfficialLogo,
+              ),
+              _railToolButton(
+                icon: Icons.verified_outlined,
+                tooltip: 'ختم دائري',
+                onPressed: () => _controller.addShapeElement(
+                  shapeKind: ShapeKind.emblemSeal,
+                  name: 'ختم رسمي',
+                  x: 40,
+                  y: 185,
+                  width: 34,
+                  height: 34,
+                  strokeColorValue: 0xFFB71C1C,
+                  fillColorValue: 0x10B71C1C,
+                ),
+              ),
+              _railToolButton(
+                icon: Icons.table_chart_outlined,
+                tooltip: 'جدول رسمي',
+                onPressed: _addTable,
+              ),
+              _railToolButton(
+                icon: Icons.filter_none,
+                tooltip: 'إطارات رسمية',
+                onPressed: () => FramePickerDialog.show(context, _controller),
+              ),
+              const Divider(indent: 10, endIndent: 10, height: 16),
+              _railToolButton(
+                icon: Icons.zoom_in,
+                tooltip: 'تكبير',
+                onPressed: _controller.zoomIn,
+              ),
+              _railToolButton(
+                icon: Icons.zoom_out,
+                tooltip: 'تصغير',
+                onPressed: _controller.zoomOut,
+              ),
+              _railToolButton(
+                icon: Icons.fit_screen_outlined,
+                tooltip: 'الحجم الافتراضي 100%',
+                onPressed: _controller.resetZoom,
+              ),
+              const SizedBox(height: 8),
+            ],
           ),
-          IconButton(
-            icon: const Icon(Icons.add_photo_alternate_outlined),
-            tooltip: 'إدراج صورة / ختم',
-            onPressed: _pickAndInsertImage,
-          ),
-          IconButton(
-            icon: const Icon(Icons.verified_outlined),
-            tooltip: 'ختم دائري',
-            onPressed: () => _controller.addShapeElement(
-              shapeKind: ShapeKind.emblemSeal,
-              name: 'ختم رسمي',
-              x: 40,
-              y: 185,
-              width: 34,
-              height: 34,
-              strokeColorValue: 0xFFB71C1C,
-              fillColorValue: 0x10B71C1C,
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.table_chart_outlined),
-            tooltip: 'جدول رسمي',
-            onPressed: _addTable,
-          ),
-          IconButton(
-            icon: const Icon(Icons.filter_none),
-            tooltip: 'إطارات رسمية',
-            onPressed: () => FramePickerDialog.show(context, _controller),
-          ),
-          const Spacer(),
-          IconButton(
-            icon: const Icon(Icons.zoom_in),
-            tooltip: 'تكبير',
-            onPressed: _controller.zoomIn,
-          ),
-          IconButton(
-            icon: const Icon(Icons.zoom_out),
-            tooltip: 'تصغير',
-            onPressed: _controller.zoomOut,
-          ),
-          IconButton(
-            icon: const Icon(Icons.fit_screen_outlined),
-            tooltip: 'الحجم الافتراضي 100%',
-            onPressed: _controller.resetZoom,
-          ),
-          const SizedBox(height: 8),
-        ],
+        ),
       ),
     );
   }

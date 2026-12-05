@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -13,14 +14,18 @@ import '../../core/theme_controller.dart';
 /// or the moon (dark theme). The shadow squashes and fades while the coin is
 /// airborne, exactly like the original, and scales with the coin's height.
 ///
-/// Adaptation notes for Flutter/desktop:
-/// * the coin is a real button: it is focusable (Tab) and activated by
-///   Enter/Space through [ActivateIntent], draws a visible focus ring and
-///   exposes an equivalent semantic label plus a toggled state;
-/// * touch and mouse both work (single tap, plus drag-up to toss);
+/// Rendering notes:
+/// * the coin has two real 3D faces (like CSS `backface-visibility: hidden`):
+///   the moon face is pre-rotated 180° so it is never horizontally mirrored
+///   when the coin lands on dark mode;
+/// * the crescent moon is cut out with `PathOperation.difference` (matching the
+///   original CSS `inset -8px 4px 0 0 #fff; rotate: -20deg`), because Flutter's
+///   `BoxShadow` has no `inset` mode — the previous outer white shadow produced
+///   two overlapping white blobs instead of a crescent;
+/// * the coin is a real accessible button: focusable (Tab), activated by
+///   Enter/Space, with a visible focus ring and Arabic semantic label;
 /// * reduced-motion users get an instant state swap instead of the toss;
-/// * the layout is a 54×54 logical-pixel plate (44 px coin + 5 px inset), so it
-///   fits the 56 px `AppBar` toolbar on every phone without vertical overflow.
+/// * the layout is a `size + 10` logical-pixel plate so it fits any `AppBar`.
 class FlipCoinThemeSwitch extends StatefulWidget {
   final ThemeController controller;
   final double size;
@@ -66,10 +71,6 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
   /// Resting face for [isDark]: odd half-turns show the moon.
   static double _faceFor(bool isDark) => isDark ? 1.0 : 0.0;
 
-  /// Applies [target] after [duration] so the theme changes while the coin is
-  /// still airborne. The target is captured up-front: recomputing it from the
-  /// controller later would flip the theme twice if the platform changed it
-  /// mid-toss.
   Future<void> _applyThemeAt(ThemeMode target, Duration duration) async {
     await Future<void>.delayed(duration);
     if (!mounted) return;
@@ -85,12 +86,13 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
     final goToDark = !isDark;
     final from = _faceFor(isDark);
     // Land exactly on the requested face while still spinning 3 extra halves,
-    // i.e. 1080°–1260° of travel (the original demo does 4–6 half turns).
+    // i.e. 1080°–1260° of travel.
     final parity = (_faceFor(goToDark) - from) % 2; // 0 or 1
     final to = from + 6 + parity;
 
     if (_reduceMotion) {
-      await widget.controller.setMode(goToDark ? ThemeMode.dark : ThemeMode.light);
+      await widget.controller
+          .setMode(goToDark ? ThemeMode.dark : ThemeMode.light);
       return;
     }
 
@@ -98,8 +100,6 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
     _fromHalfTurns = from;
     _toHalfTurns = to;
     setState(() => _busy = true);
-    // Apply the theme halfway through the toss so the interface changes while
-    // the coin is still airborne, then finish the animation.
     unawaited(
       _applyThemeAt(
         goToDark ? ThemeMode.dark : ThemeMode.light,
@@ -107,8 +107,6 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
       ),
     );
     try {
-      // `orCancel` turns a disposal mid-toss into a catchable error instead of
-      // a future that never completes (which would pin the disposed state).
       await _toss.forward(from: 0).orCancel;
     } on TickerCanceled {
       // Widget removed mid-flight; the theme delay is mounted-guarded.
@@ -121,15 +119,10 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
   Widget build(BuildContext context) {
     final diameter = widget.size;
     final plateSize = diameter + FlipCoinThemeSwitch.plateInset * 2;
-    // The box is exactly the plate: with the default 44 px coin plus the 5 px
-    // inset it is 54 px, i.e. it fits the 56 px `AppBar` toolbar of every
-    // phone/desktop build without vertical overflow.
-    final wrapHeight = plateSize;
 
     return Semantics(
       button: true,
       toggled: widget.controller.isDarkMode,
-      onTap: _flip,
       label: widget.controller.isDarkMode
           ? 'الوضع الليلي مفعّل، اضغط للتبديل إلى الوضع النهاري'
           : 'الوضع النهاري مفعّل، اضغط للتبديل إلى الوضع الليلي',
@@ -156,12 +149,9 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
             animation: Listenable.merge([widget.controller, _toss]),
             builder: (context, _) {
               final t = _toss.isAnimating ? _toss.value : 0.0;
-              // Shadow shrinks while the coin is airborne.
               final shadowScale = lerpDouble(1.0, 0.45, _shadowCurve(t))!;
               final shadowOpacity = lerpDouble(1.0, 0.35, _shadowCurve(t))!;
 
-              // Idle: the face always follows the real theme (restored
-              // preference or system change), not a stale local counter.
               final halfTurns = _toss.isAnimating
                   ? lerpDouble(
                       _fromHalfTurns,
@@ -169,24 +159,34 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                       Curves.easeInOutCubic.transform(t),
                     )!
                   : _faceFor(widget.controller.isDarkMode);
-              final rotation = halfTurns * 3.141592653589793;
-              final showSun = halfTurns.round().isEven;
+              final rotation = halfTurns * math.pi;
+
+              // True two-sided coin: cos(rotation) >= 0 means the sun (front)
+              // faces the viewer; otherwise the moon (back, pre-rotated by π)
+              // faces the viewer. The swap happens exactly edge-on, so neither
+              // face ever appears mirrored at rest.
+              final facingCos = _toss.isAnimating
+                  ? math.cos(rotation)
+                  : (widget.controller.isDarkMode ? -1.0 : 1.0);
+              final showSun = facingCos >= 0;
+              final flipAmount = facingCos.abs();
+
               final isDark = widget.controller.isDarkMode;
               final sunColor = isDark
                   ? const Color(0xFFFFC46B)
                   : const Color(0xFFE09A2B);
               final moonColor = isDark
-                  ? const Color(0xFFBCC4FF)
+                  ? const Color(0xFF8F9BE8)
                   : const Color(0xFF6B74C9);
 
               return SizedBox(
+                key: const ValueKey('flip-coin-theme-switch'),
                 width: plateSize,
-                height: wrapHeight,
+                height: plateSize,
                 child: Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.center,
                   children: [
-                    // Soft plate behind the coin (keeps contrast on navy bars).
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -198,7 +198,6 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                         ),
                       ),
                     ),
-                    // Visible keyboard-focus ring (WCAG 2.4.7).
                     if (_showFocus)
                       Positioned.fill(
                         child: DecoratedBox(
@@ -211,93 +210,68 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                           ),
                         ),
                       ),
-                    // Coin: the flip is a perspective rotation in place, so it
-                    // never leaves the 54 px box the toolbar allocated.
-                    Transform(
-                      alignment: Alignment.center,
-                      transform: Matrix4.identity()
-                        ..setEntry(3, 2, 0.0016)
-                        ..rotateY(rotation),
-                      child: Container(
-                        width: diameter,
-                        height: diameter,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: showSun
-                                ? [sunColor, _shade(sunColor)]
-                                : [moonColor, _shade(moonColor)],
-                          ),
-                          border: Border.all(
-                            color: Colors.black.withValues(alpha: 0.08),
-                            width: 3,
-                          ),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.18),
-                              blurRadius: 8,
-                              offset: const Offset(0, 3),
+                    Transform.translate(
+                      offset: Offset(0, -_liftCurve(t) * diameter * 0.55),
+                      child: Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.identity()
+                          ..setEntry(3, 2, 0.0016)
+                          ..rotateY(rotation),
+                        child: Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..rotateY(showSun ? 0.0 : math.pi),
+                          child: Container(
+                          key: ValueKey(showSun ? 'coin-sun' : 'coin-moon'),
+                          width: diameter,
+                          height: diameter,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: showSun
+                                  ? [sunColor, _shade(sunColor)]
+                                  : [moonColor, _shade(moonColor, 0.28)],
                             ),
-                          ],
-                        ),
-                        child: Center(
-                          child: showSun
-                              ? Container(
-                                  width: diameter * 0.36,
-                                  height: diameter * 0.36,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: Colors.white.withValues(alpha: 0.92),
-                                    boxShadow: [
-                                      BoxShadow(
-                                        color:
-                                            Colors.white.withValues(alpha: 0.35),
-                                        spreadRadius: 2,
-                                        blurRadius: 4,
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : Transform.rotate(
-                                  angle: -0.35,
-                                  child: Container(
-                                    width: diameter * 0.34,
-                                    height: diameter * 0.34,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color:
-                                          Colors.white.withValues(alpha: 0.9),
-                                      boxShadow: [
-                                        BoxShadow(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.9),
-                                          offset: const Offset(-5, 3),
-                                          blurRadius: 0,
-                                          spreadRadius: 0,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
+                            border: Border.all(
+                              color: Colors.black.withValues(alpha: 0.08),
+                              width: diameter * 0.07,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(
+                                  alpha: 0.18 * flipAmount,
                                 ),
+                                blurRadius: 8,
+                                offset: const Offset(0, 3),
+                              ),
+                            ],
+                          ),
+                            child: CustomPaint(
+                              painter: showSun
+                                  ? const _SunFacePainter()
+                                  : const _CrescentMoonPainter(),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    // Contact shadow: squashes and fades while the coin is
-                    // airborne, mirroring the original 820 ms CSS animation.
+                    // Contact shadow sits on the plate, not on the spinning coin.
                     Positioned(
                       bottom: 0,
-                      child: Opacity(
-                        opacity: shadowOpacity,
-                        child: Transform.scale(
-                          scaleX: shadowScale,
-                          child: Container(
-                            width: diameter * 0.6,
-                            height: 3,
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.28),
-                              borderRadius: BorderRadius.circular(diameter),
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: shadowOpacity,
+                          child: Transform.scale(
+                            scaleX: shadowScale,
+                            child: Container(
+                              width: diameter * 0.55,
+                              height: 2.5,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.28),
+                                borderRadius: BorderRadius.circular(diameter),
+                              ),
                             ),
                           ),
                         ),
@@ -313,19 +287,14 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
     );
   }
 
-  /// 0..1 envelope of the toss at [t]: it drives the shadow squash only, the
-  /// coin itself stays inside its plate (no vertical translation).
   double _liftCurve(double t) {
     if (t <= 0 || t >= 1) return 0;
     if (t < 0.55) {
-      final p = t / 0.55;
-      return Curves.easeOutCubic.transform(p);
+      return Curves.easeOutCubic.transform(t / 0.55);
     }
     if (t < 0.9) {
-      final p = (t - 0.55) / 0.35;
-      return 1 - Curves.easeInCubic.transform(p);
+      return 1 - Curves.easeInCubic.transform((t - 0.55) / 0.35);
     }
-    // Tiny landing bounce.
     final p = (t - 0.9) / 0.1;
     return 0.08 * (1 - (2 * p - 1).abs());
   }
@@ -335,6 +304,123 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
     return (_liftCurve(t) * 1.05).clamp(0.0, 1.0);
   }
 
-  Color _shade(Color color) =>
-      Color.lerp(color, Colors.black, 0.18) ?? color;
+  Color _shade(Color color, [double amount = 0.18]) =>
+      Color.lerp(color, Colors.black, amount) ?? color;
+}
+
+/// Crisp vector crescent moon with two small stars on the night coin face.
+///
+/// Uses a boolean path subtraction (outer disc minus an offset inner disc)
+/// rotated by -20°, reproducing the original CSS `inset` crescent exactly.
+class _CrescentMoonPainter extends CustomPainter {
+  const _CrescentMoonPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide * 0.27;
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.96)
+      ..isAntiAlias = true;
+
+    // Soft night glow behind the crescent.
+    canvas.drawCircle(
+      center,
+      radius * 1.35,
+      Paint()
+        ..color = Colors.white.withValues(alpha: 0.10)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
+    );
+
+    canvas.save();
+    canvas.translate(center.dx, center.dy);
+    canvas.rotate(-20 * math.pi / 180);
+
+    final outer = Path()
+      ..addOval(Rect.fromCircle(center: Offset.zero, radius: radius));
+    final cutout = Path()
+      ..addOval(
+        Rect.fromCircle(
+          center: Offset(radius * 0.46, -radius * 0.24),
+          radius: radius * 0.86,
+        ),
+      );
+    final crescent = Path.combine(PathOperation.difference, outer, cutout);
+    canvas.drawPath(crescent, paint);
+    canvas.restore();
+
+    // Two tiny four-point stars in the open sky of the crescent.
+    final starPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.9)
+      ..isAntiAlias = true;
+    _drawStar(
+      canvas,
+      center + Offset(radius * 0.62, -radius * 0.78),
+      radius * 0.22,
+      starPaint,
+    );
+    _drawStar(
+      canvas,
+      center + Offset(radius * 0.92, -radius * 0.12),
+      radius * 0.13,
+      starPaint..color = Colors.white.withValues(alpha: 0.75),
+    );
+  }
+
+  void _drawStar(Canvas canvas, Offset c, double r, Paint paint) {
+    final path = Path()
+      ..moveTo(c.dx, c.dy - r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx + r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy + r)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx - r, c.dy)
+      ..quadraticBezierTo(c.dx, c.dy, c.dx, c.dy - r)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CrescentMoonPainter oldDelegate) => false;
+}
+
+/// Bright sun disc with a soft halo and eight rounded rays.
+class _SunFacePainter extends CustomPainter {
+  const _SunFacePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final core = size.shortestSide * 0.175;
+
+    canvas.drawCircle(
+      center,
+      core * 1.38,
+      Paint()..color = Colors.white.withValues(alpha: 0.25),
+    );
+
+    final rayPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.92)
+      ..strokeWidth = size.shortestSide * 0.045
+      ..strokeCap = StrokeCap.round;
+    for (int i = 0; i < 8; i++) {
+      final angle = i * math.pi / 4;
+      final inner = Offset(
+        center.dx + math.cos(angle) * core * 1.65,
+        center.dy + math.sin(angle) * core * 1.65,
+      );
+      final outer = Offset(
+        center.dx + math.cos(angle) * core * 2.05,
+        center.dy + math.sin(angle) * core * 2.05,
+      );
+      canvas.drawLine(inner, outer, rayPaint);
+    }
+
+    canvas.drawCircle(
+      center,
+      core,
+      Paint()..color = Colors.white.withValues(alpha: 0.95),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SunFacePainter oldDelegate) => false;
 }

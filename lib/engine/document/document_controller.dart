@@ -11,6 +11,15 @@ enum AlignmentAction {
   bottom,
 }
 
+/// Active canvas interaction mode.
+///
+/// * [select]: single-finger / mouse drags select, move and resize elements;
+///   the page itself stays fixed while an element is selected or manipulated
+///   (two-finger gestures still pan & pinch-zoom the page).
+/// * [pan]: single-finger / mouse drags pan and zoom the page freely without
+///   moving any element (hand tool).
+enum CanvasTool { select, pan }
+
 class DocumentController extends ChangeNotifier {
   static const _uuid = Uuid();
   static const int _maxHistory = 100;
@@ -31,6 +40,7 @@ class DocumentController extends ChangeNotifier {
   double _gridSizeMm = 5.0;
   double _zoom = 1.0;
   bool _isDirty = false;
+  CanvasTool _canvasTool = CanvasTool.select;
 
   // Table editing state — the cell opened by the floating in-place editor.
   String? _tableEditingElementId;
@@ -60,6 +70,39 @@ class DocumentController extends ChangeNotifier {
   double get gridSizeMm => _gridSizeMm;
   double get zoom => _zoom;
   bool get isDirty => _isDirty;
+  CanvasTool get canvasTool => _canvasTool;
+
+  /// Switches between the Select/Move tool and the Hand/Pan tool.
+  ///
+  /// Leaving Select mode commits any open inline text/cell editor and clears
+  /// the selection so resize handles never intercept panning gestures.
+  void setCanvasTool(CanvasTool tool) {
+    final hadEditing = _editingElementId != null || isEditingTableCell;
+    if (isEditingTableCell) {
+      commitTableCellEdit();
+    }
+    if (tool == CanvasTool.pan) {
+      _selectedIds.clear();
+    }
+    _editingElementId = null;
+    _clearTableCellState();
+    if (_canvasTool == tool && !hadEditing && tool != CanvasTool.pan) {
+      // Still notify so toolbar highlights & status stay in sync.
+      notifyListeners();
+      return;
+    }
+    _canvasTool = tool;
+    notifyListeners();
+  }
+
+  /// Activates the Select & Move tool (the `near_me` arrow button).
+  ///
+  /// Previously that button only called [stopEditingText], which was a no-op
+  /// whenever no text editor was open. Now it always exits any inline/cell
+  /// editing session and enters Select mode with immediate visual feedback.
+  void activateSelectTool() => setCanvasTool(CanvasTool.select);
+
+  void activatePanTool() => setCanvasTool(CanvasTool.pan);
 
   String? get tableEditingElementId => _tableEditingElementId;
   int? get tableEditingRow => _tableEditingRow;
@@ -107,6 +150,7 @@ class DocumentController extends ChangeNotifier {
     }
     _selectedIds.clear();
     _editingElementId = null;
+    _clearTableCellState();
     _isDirty = true;
     notifyListeners();
   }
@@ -120,6 +164,7 @@ class DocumentController extends ChangeNotifier {
     }
     _selectedIds.clear();
     _editingElementId = null;
+    _clearTableCellState();
     _isDirty = true;
     notifyListeners();
   }
@@ -131,7 +176,7 @@ class DocumentController extends ChangeNotifier {
 
   // View settings
   void setZoom(double value) {
-    _zoom = value.clamp(0.25, 4.0);
+    _zoom = value.clamp(0.2, 4.0);
     notifyListeners();
   }
 
@@ -171,6 +216,10 @@ class DocumentController extends ChangeNotifier {
 
   // Selection
   void selectElement(String id, {bool additive = false}) {
+    if (_tableEditingElementId != null && _tableEditingElementId != id) {
+      commitTableCellEdit();
+    }
+    _canvasTool = CanvasTool.select;
     if (!additive) {
       _selectedIds.clear();
     }
@@ -194,7 +243,17 @@ class DocumentController extends ChangeNotifier {
   void clearSelection() {
     _selectedIds.clear();
     _editingElementId = null;
+    _clearTableCellState();
     notifyListeners();
+  }
+
+  /// Commits any open text/table-cell editor and clears the selection, used
+  /// when the user taps empty paper or the canvas backdrop.
+  void deselectAndCommit() {
+    if (isEditingTableCell) {
+      commitTableCellEdit();
+    }
+    clearSelection();
   }
 
   void startEditingText(String id) {
@@ -580,7 +639,15 @@ class DocumentController extends ChangeNotifier {
     int strokeColorValue = 0xFF0F2744,
     double strokeWidthMm = 0.9,
     double innerGapMm = 2.4,
+    bool selectAfterInsert = true,
   }) {
+    // A page frame belongs *behind* the letter content: inserting it on top
+    // used to cover the whole sheet and block tapping any text underneath.
+    final minZ = activePage.elements.isEmpty
+        ? 0
+        : activePage.elements
+            .map((e) => e.zIndex)
+            .reduce((a, b) => a < b ? a : b) - 1;
     final el = DocElement(
       id: _uuid.v4(),
       name: name ?? 'إطار ${FrameKind.values.indexOf(frameKind) + 1}',
@@ -591,7 +658,7 @@ class DocumentController extends ChangeNotifier {
       y: y,
       width: width,
       height: height,
-      zIndex: _nextZIndex(),
+      zIndex: minZ,
       strokeColorValue: strokeColorValue,
       strokeWidthMm: strokeWidthMm,
       fillColorValue: 0x00000000,
@@ -599,7 +666,12 @@ class DocumentController extends ChangeNotifier {
     _updateActivePage(
       (page) => page.copyWith(elements: [...page.elements, el]),
     );
-    selectElement(el.id);
+    _canvasTool = CanvasTool.select;
+    if (selectAfterInsert) {
+      selectElement(el.id);
+    } else {
+      notifyListeners();
+    }
     return el;
   }
 
@@ -1036,6 +1108,48 @@ class DocumentController extends ChangeNotifier {
     _updateActivePage(
       (p) => p.copyWith(backgroundColorValue: colorValue),
     );
+  }
+
+  /// Replaces the affiliated directorate in all header fields of the active
+  /// page (`directorate`, `ministry`, `ministry_en`) so any ministry letter can
+  /// be reissued from another directorate in one tap.
+  void applyDirectorateHeader({
+    String? directorateId,
+    String? directorateAr,
+    String? directorateLabelAr,
+    String? ministryAr,
+    String? headerEn,
+    String? footerText,
+  }) {
+    final pages = List<DocPage>.from(_document.pages);
+    final p = pages[_activePageIndex];
+    pages[_activePageIndex] = p.copyWith(
+      elements: p.elements.map((e) {
+        if (e.fieldKey == 'directorate' && directorateAr != null) {
+          return e.copyWith(text: directorateAr);
+        }
+        if (e.fieldKey == 'ministry' && ministryAr != null) {
+          return e.copyWith(text: ministryAr);
+        }
+        if (e.fieldKey == 'ministry_en' && headerEn != null) {
+          return e.copyWith(text: headerEn);
+        }
+        if (e.fieldKey == 'footer' && footerText != null) {
+          return e.copyWith(text: footerText);
+        }
+        return e;
+      }).toList(),
+    );
+    final nextMeta = Map<String, dynamic>.from(_document.metadata);
+    if (directorateId != null) {
+      nextMeta['directorateId'] = directorateId;
+    }
+    if (directorateLabelAr != null) {
+      nextMeta['directorateName'] = directorateLabelAr;
+    } else if (directorateAr != null) {
+      nextMeta['directorateName'] = directorateAr;
+    }
+    _commit(_document.copyWith(pages: pages, metadata: nextMeta));
   }
 
   int _nextZIndex() {

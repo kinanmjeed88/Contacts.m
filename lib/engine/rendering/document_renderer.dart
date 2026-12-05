@@ -11,9 +11,34 @@ class DocumentRenderer {
   DocumentRenderer._();
 
   static final Map<String, ui.Image> _imageCache = {};
+  static final Set<String> _pendingLoads = <String>{};
+  static final Set<String> _failedLoads = <String>{};
 
-  static ui.Image? getCachedImage(String? key) =>
-      key == null ? null : _imageCache[key];
+  /// Notifies every `CustomPaint(repaint: cacheRevision)` whenever an image
+  /// finishes decoding, so template cards and the live canvas refresh their
+  /// official logos automatically without rebuilding the whole screen.
+  static final ValueNotifier<int> cacheRevision = ValueNotifier<int>(0);
+
+  static ui.Image? getCachedImage(String? key) {
+    if (key == null) return null;
+    final cached = _imageCache[key];
+    if (cached != null) return cached;
+    _scheduleLoad(key);
+    return null;
+  }
+
+  static void _scheduleLoad(String cacheKey) {
+    if (_pendingLoads.contains(cacheKey) || _failedLoads.contains(cacheKey)) {
+      return;
+    }
+    final isBundled = cacheKey.startsWith('asset:');
+    final path = cacheKey.substring(isBundled ? 6 : 5);
+    _pendingLoads.add(cacheKey);
+    loadImage(path, isBundled: isBundled).then((img) {
+      _pendingLoads.remove(cacheKey);
+      if (img == null) _failedLoads.add(cacheKey);
+    });
+  }
 
   static Future<ui.Image?> loadImage(
     String path, {
@@ -30,14 +55,20 @@ class DocumentRenderer {
         bytes = data.buffer.asUint8List();
       } else {
         final file = File(path);
-        if (!await file.exists()) return null;
+        if (!await file.exists()) {
+          _failedLoads.add(cacheKey);
+          return null;
+        }
         bytes = await file.readAsBytes();
       }
       final codec = await ui.instantiateImageCodec(bytes);
       final frame = await codec.getNextFrame();
       _imageCache[cacheKey] = frame.image;
+      _failedLoads.remove(cacheKey);
+      cacheRevision.value++;
       return frame.image;
     } catch (_) {
+      _failedLoads.add(cacheKey);
       return null;
     }
   }
@@ -85,7 +116,7 @@ class DocumentRenderer {
     if (page.showReferenceOverlay && page.referenceImagePath != null) {
       final key =
           '${page.referenceIsBundled ? "asset:" : "file:"}${page.referenceImagePath!}';
-      final refImg = _imageCache[key];
+      final refImg = getCachedImage(key);
       if (refImg != null) {
         paintImage(
           canvas: canvas,
@@ -506,16 +537,15 @@ class DocumentRenderer {
         image: img,
         fit: BoxFit.contain,
       );
-    } else {
-      final placeholderPaint = Paint()
-        ..color = const Color(0xFFE3E8EF)
-        ..style = PaintingStyle.fill;
-      canvas.drawRect(rect, placeholderPaint);
+    } else if (key != null && _failedLoads.contains(key)) {
+      // Only draw a missing-image marker when loading actually failed; while a
+      // bundled logo is still decoding we leave the paper clean.
       canvas.drawRect(
         rect,
         Paint()
           ..color = const Color(0xFF90A4AE)
-          ..style = PaintingStyle.stroke,
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 0.8,
       );
     }
   }
