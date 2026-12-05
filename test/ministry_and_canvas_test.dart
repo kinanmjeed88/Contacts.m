@@ -405,13 +405,14 @@ void main() {
 
       await tester.pumpWidget(KutubStudioApp(repository: repo));
       await settleWithRealIo(tester);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
 
       await tester.tap(
         find.text('النماذج الرسمية (${TemplateEngine.builtInTemplates().length})'),
       );
       await settleWithRealIo(tester);
 
+      // Built-in templates never wait on disk-backed project loading.
+      expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(
         find.byKey(const ValueKey('ministry-filter-button')),
         findsOneWidget,

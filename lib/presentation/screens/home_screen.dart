@@ -62,14 +62,16 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _refreshData() async {
     setState(() => _loading = true);
     try {
-      final projects = await widget.repository.listProjects();
-      final customTemplates = await widget.repository.listCustomTemplates();
-      final assets = await widget.repository.listAssets();
+      final results = await Future.wait([
+        widget.repository.listProjects(),
+        widget.repository.listCustomTemplates(),
+        widget.repository.listAssets(),
+      ]);
       if (mounted) {
         setState(() {
-          _projects = projects;
-          _customTemplates = customTemplates;
-          _assets = assets;
+          _projects = results[0] as List<OfficialDocument>;
+          _customTemplates = results[1] as List<OfficialTemplate>;
+          _assets = results[2] as List<AssetItem>;
           _loading = false;
         });
       }
