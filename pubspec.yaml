@@ -44,6 +44,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/
+    - assets/logos/
     - assets/icon/app_icon.png
   fonts:
     - family: IBMPlexSansArabic

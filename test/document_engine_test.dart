@@ -20,13 +20,21 @@ void main() {
   });
 
   group('Template Engine & Official Iraqi Models', () {
-    test('provides 19 authentic built-in Iraqi official templates', () {
+    test('provides all ministry/directorate models plus 19 reference models',
+        () {
       final templates = TemplateEngine.builtInTemplates();
-      expect(templates.length, 19);
+      // 29 entities × (4 HQ letters + 5 directorates × 2 letters) + 19 reference
+      expect(templates.length, 29 * 14 + 19);
+      final referenceCount =
+          templates.where((t) => t.referenceImageAsset != null).length;
+      expect(
+        referenceCount,
+        TemplateEngine.legacyReferenceTemplateCount,
+      );
       for (final tpl in templates) {
         expect(tpl.document.pages, isNotEmpty);
         expect(tpl.document.pages.first.elements, isNotEmpty);
-        expect(tpl.referenceImageAsset, isNotNull);
+        expect(tpl.ministryId, isNotNull);
       }
     });
 

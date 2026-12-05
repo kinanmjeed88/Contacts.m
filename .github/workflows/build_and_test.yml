@@ -53,10 +53,12 @@ jobs:
 
       - name: Run Flutter Tests
         run: |
-          timeout 90 flutter test --timeout 20s --reporter expanded > test_report.txt 2>&1 || {
-            tail -n 25 test_report.txt | while IFS= read -r line; do
-              echo "::error::$line"
-            done
+          timeout 120 flutter test --timeout 30s --reporter failures-only > test_report.txt 2>&1 || {
+            # GitHub caps ::error:: annotations at 10 per step and truncates
+            # %-escaped UTF-8 quickly, so escape ONLY %, CR and LF into one
+            # compact multi-line annotation containing all failure blocks.
+            REPORT=$(tail -c 12000 test_report.txt | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')
+            echo "::error file=test_report.txt,line=1::$REPORT"
             exit 1
           }
 

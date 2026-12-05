@@ -51,6 +51,7 @@ class DocumentPreviewWidget extends StatelessWidget {
                 page: page,
                 pxPerMm: pxPerMm,
                 includeEditorGuides: false,
+                repaint: DocumentRenderer.cacheRevision,
               ),
             ),
           ),

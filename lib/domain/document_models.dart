@@ -742,6 +742,41 @@ class OfficialDocument {
   }
 }
 
+/// Official letter families used to classify templates across ministries.
+enum OfficialLetterKind {
+  outgoing,
+  administrativeOrder,
+  circular,
+  internalMemo,
+  directorateOutgoing,
+  directorateOrder,
+  tabularForm,
+  general,
+}
+
+extension OfficialLetterKindLabel on OfficialLetterKind {
+  String get labelAr {
+    switch (this) {
+      case OfficialLetterKind.outgoing:
+        return 'كتاب رسمي صادر';
+      case OfficialLetterKind.administrativeOrder:
+        return 'أمر إداري';
+      case OfficialLetterKind.circular:
+        return 'إعمام رسمي';
+      case OfficialLetterKind.internalMemo:
+        return 'مخاطبة داخلية';
+      case OfficialLetterKind.directorateOutgoing:
+        return 'كتاب دائرة تابعة';
+      case OfficialLetterKind.directorateOrder:
+        return 'أمر / مخاطبة دائرة';
+      case OfficialLetterKind.tabularForm:
+        return 'نموذج جدولي';
+      case OfficialLetterKind.general:
+        return 'نموذج رسمي';
+    }
+  }
+}
+
 class OfficialTemplate {
   final String id;
   final String name;
@@ -753,6 +788,18 @@ class OfficialTemplate {
   final TemplateMode mode;
   final OfficialDocument document;
 
+  /// Optional ministry/entity classification (e.g. `education`, `finance`).
+  final String? ministryId;
+
+  /// Display name of the parent ministry/entity used for grouping in the UI.
+  final String? ministryNameAr;
+
+  /// Official letter family (outgoing, administrative order, circular, ...).
+  final OfficialLetterKind letterKind;
+
+  /// Affiliated directorate/department name when this is a directorate letter.
+  final String? directorateName;
+
   const OfficialTemplate({
     required this.id,
     required this.name,
@@ -763,6 +810,10 @@ class OfficialTemplate {
     this.isDefault = false,
     this.mode = TemplateMode.editable,
     required this.document,
+    this.ministryId,
+    this.ministryNameAr,
+    this.letterKind = OfficialLetterKind.general,
+    this.directorateName,
   });
 
   OfficialTemplate copyWith({
@@ -775,6 +826,10 @@ class OfficialTemplate {
     bool? isDefault,
     TemplateMode? mode,
     OfficialDocument? document,
+    String? ministryId,
+    String? ministryNameAr,
+    OfficialLetterKind? letterKind,
+    String? directorateName,
   }) {
     return OfficialTemplate(
       id: id ?? this.id,
@@ -786,6 +841,10 @@ class OfficialTemplate {
       isDefault: isDefault ?? this.isDefault,
       mode: mode ?? this.mode,
       document: document ?? this.document,
+      ministryId: ministryId ?? this.ministryId,
+      ministryNameAr: ministryNameAr ?? this.ministryNameAr,
+      letterKind: letterKind ?? this.letterKind,
+      directorateName: directorateName ?? this.directorateName,
     );
   }
 
@@ -798,6 +857,10 @@ class OfficialTemplate {
         'isBuiltIn': isBuiltIn,
         'isDefault': isDefault,
         'mode': mode.name,
+        'ministryId': ministryId,
+        'ministryNameAr': ministryNameAr,
+        'letterKind': letterKind.name,
+        'directorateName': directorateName,
         'document': document.toJson(),
       };
 
@@ -814,6 +877,13 @@ class OfficialTemplate {
         (m) => m.name == json['mode'],
         orElse: () => TemplateMode.editable,
       ),
+      ministryId: json['ministryId'] as String?,
+      ministryNameAr: json['ministryNameAr'] as String?,
+      letterKind: OfficialLetterKind.values.firstWhere(
+        (k) => k.name == json['letterKind'],
+        orElse: () => OfficialLetterKind.general,
+      ),
+      directorateName: json['directorateName'] as String?,
       document:
           OfficialDocument.fromJson(json['document'] as Map<String, dynamic>),
     );

@@ -7,6 +7,7 @@ import '../../core/theme.dart';
 import '../../core/theme_controller.dart';
 import '../../domain/document_models.dart';
 import '../../engine/persistence/project_repository.dart';
+import '../../engine/templates/ministry_catalog.dart';
 import '../../engine/templates/template_engine.dart';
 import '../widgets/document_preview.dart';
 import '../widgets/flip_coin_theme_switch.dart';
@@ -29,10 +30,17 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   int _selectedSection = 0;
   String _searchQuery = '';
+  final TextEditingController _templateSearchCtrl = TextEditingController();
+  String? _filterMinistryId;
+  String? _filterDirectorateName;
+  OfficialLetterKind? _filterLetterKind;
+  bool _groupByMinistry = true;
+
   List<OfficialDocument> _projects = [];
   List<OfficialTemplate> _customTemplates = [];
   List<AssetItem> _assets = [];
   late final List<OfficialTemplate> _builtInTemplates;
+  late final List<OfficialLogoEntry> _officialLogos;
   late final ThemeController _themeController;
   bool _loading = true;
 
@@ -40,21 +48,30 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _builtInTemplates = TemplateEngine.builtInTemplates();
+    _officialLogos = IraqiMinistryCatalog.officialLogos();
     _themeController = widget.themeController ?? ThemeController.instance;
     _refreshData();
+  }
+
+  @override
+  void dispose() {
+    _templateSearchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _refreshData() async {
     setState(() => _loading = true);
     try {
-      final projects = await widget.repository.listProjects();
-      final customTemplates = await widget.repository.listCustomTemplates();
-      final assets = await widget.repository.listAssets();
+      final results = await Future.wait([
+        widget.repository.listProjects(),
+        widget.repository.listCustomTemplates(),
+        widget.repository.listAssets(),
+      ]);
       if (mounted) {
         setState(() {
-          _projects = projects;
-          _customTemplates = customTemplates;
-          _assets = assets;
+          _projects = results[0] as List<OfficialDocument>;
+          _customTemplates = results[1] as List<OfficialTemplate>;
+          _assets = results[2] as List<AssetItem>;
           _loading = false;
         });
       }
@@ -179,7 +196,9 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           if (isWide) const VerticalDivider(width: 1),
           Expanded(
-            child: _loading
+            // Built-in templates live entirely in memory; only disk-backed
+            // sections wait for repository IO to finish.
+            child: _loading && _selectedSection != 1
                 ? const Center(child: CircularProgressIndicator())
                 : _buildCurrentSection(),
           ),
@@ -220,7 +239,11 @@ class _HomeScreenState extends State<HomeScreen> {
             selected: _selectedSection == i,
             selectedTileColor: colors.primary.withValues(alpha: 0.1),
             onTap: () {
-              setState(() => _selectedSection = i);
+              setState(() {
+                _selectedSection = i;
+                _searchQuery = '';
+                _templateSearchCtrl.clear();
+              });
               if (closeDrawer) Navigator.of(context).pop();
             },
           ),
@@ -233,7 +256,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case 0:
         return _buildProjectsSection();
       case 1:
-        return _buildTemplatesGrid(_builtInTemplates, isCustom: false);
+        return _buildBuiltInTemplatesSection();
       case 2:
         return _buildTemplatesGrid(_customTemplates, isCustom: true);
       case 3:
@@ -421,198 +444,933 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildTemplatesGrid(
-    List<OfficialTemplate> templates, {
-    required bool isCustom,
-  }) {
-    final filtered = templates.where((t) {
-      if (_searchQuery.isEmpty) return true;
-      return t.name.contains(_searchQuery) ||
-          t.category.contains(_searchQuery) ||
-          t.description.contains(_searchQuery);
-    }).toList();
+  // -------------------------------------------------------- template browser
+
+  bool _matchesSearch(OfficialTemplate t) {
+    if (_searchQuery.isEmpty) return true;
+    return t.name.contains(_searchQuery) ||
+        t.category.contains(_searchQuery) ||
+        t.description.contains(_searchQuery) ||
+        (t.ministryNameAr?.contains(_searchQuery) ?? false) ||
+        (t.directorateName?.contains(_searchQuery) ?? false) ||
+        t.letterKind.labelAr.contains(_searchQuery);
+  }
+
+  bool _matchesBuiltInFilters(OfficialTemplate t) {
+    if (_filterMinistryId != null && t.ministryId != _filterMinistryId) {
+      return false;
+    }
+    if (_filterDirectorateName != null) {
+      if (_filterDirectorateName == '__hq__') {
+        if (t.directorateName != null) return false;
+      } else if (t.directorateName != _filterDirectorateName) {
+        return false;
+      }
+    }
+    if (_filterLetterKind != null && t.letterKind != _filterLetterKind) {
+      return false;
+    }
+    return _matchesSearch(t);
+  }
+
+  String _ministryDisplayName(String id, List<OfficialTemplate> all) {
+    final spec = IraqiMinistryCatalog.byId(id);
+    if (spec != null) return spec.nameAr;
+    for (final t in all) {
+      if (t.ministryId == id && t.ministryNameAr != null) {
+        return t.ministryNameAr!;
+      }
+    }
+    return id;
+  }
+
+  String? _ministryLogoAsset(String id) {
+    final spec = IraqiMinistryCatalog.byId(id);
+    if (spec != null) return spec.logoAsset;
+    return IraqiMinistryCatalog.nationalEagleAsset;
+  }
+
+  void _resetTemplateFilters() {
+    setState(() {
+      _searchQuery = '';
+      _templateSearchCtrl.clear();
+      _filterMinistryId = null;
+      _filterDirectorateName = null;
+      _filterLetterKind = null;
+      _groupByMinistry = true;
+    });
+  }
+
+  Widget _buildBuiltInTemplatesSection() {
+    final filtered =
+        _builtInTemplates.where(_matchesBuiltInFilters).toList(growable: false);
+    final showGrouped = _groupByMinistry &&
+        _searchQuery.isEmpty &&
+        _filterMinistryId == null &&
+        _filterDirectorateName == null &&
+        _filterLetterKind == null;
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  decoration: const InputDecoration(
-                    prefixIcon: Icon(Icons.search),
-                    hintText: 'بحث في القوالب الرسمية حسب الجهة أو النوع...',
-                  ),
-                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildBuiltInFilterHeader(resultCount: filtered.length),
+        const Divider(height: 1),
         Expanded(
           child: filtered.isEmpty
               ? Center(
-                  child: Text(
-                    isCustom
-                        ? 'لم تقم بحفظ أي قوالب مخصصة بعد. يمكنك حفظ أي كتاب كقالب من داخل المحرر.'
-                        : 'لا توجد قوالب مطابقة للبحث.',
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.search_off_outlined,
+                          size: 44, color: Colors.grey),
+                      const SizedBox(height: 10),
+                      const Text('لا توجد قوالب مطابقة لخيارات التصفية.'),
+                      const SizedBox(height: 8),
+                      TextButton.icon(
+                        onPressed: _resetTemplateFilters,
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('إعادة تعيين التصفية'),
+                      ),
+                    ],
                   ),
                 )
-              : GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                    maxCrossAxisExtent: 280,
-                    childAspectRatio: 0.66,
-                    crossAxisSpacing: 14,
-                    mainAxisSpacing: 14,
-                  ),
-                  itemCount: filtered.length,
-                  itemBuilder: (context, index) {
-                    final tpl = filtered[index];
-                    return Card(
-                      clipBehavior: Clip.antiAlias,
-                      child: InkWell(
-                        onTap: () => _openEditor(
-                          TemplateEngine.instantiateTemplate(tpl),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: Container(
-                                color: context.appColors.subtleFill,
-                                padding: const EdgeInsets.all(10),
-                                child: DocumentPreviewWidget(
-                                  page: tpl.document.pages.first,
-                                ),
-                              ),
-                            ),
-                            Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          tpl.name,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                      if (isCustom)
-                                        IconButton(
-                                          icon: const Icon(
-                                            Icons.delete_outline,
-                                            size: 18,
-                                            color: Colors.red,
-                                          ),
-                                          onPressed: () async {
-                                            await widget.repository
-                                                .deleteCustomTemplate(tpl.id);
-                                            await _refreshData();
-                                          },
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    tpl.category,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: context.appColors.accent,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    tpl.description,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: context.appColors.secondaryText,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                ),
+              : showGrouped
+                  ? _buildGroupedByMinistryView(filtered)
+                  : _buildTemplateGrid(filtered, isCustom: false),
         ),
       ],
     );
   }
 
-  Widget _buildAssetsSection() {
+  Widget _buildBuiltInFilterHeader({required int resultCount}) {
+    final colors = context.appColors;
+    final selectedSpec = IraqiMinistryCatalog.byId(_filterMinistryId);
+    final selectedLabel = _filterMinistryId == null
+        ? 'جميع الوزارات والهيئات'
+        : _ministryDisplayName(_filterMinistryId!, _builtInTemplates);
+    final hasFilters = _searchQuery.isNotEmpty ||
+        _filterMinistryId != null ||
+        _filterDirectorateName != null ||
+        _filterLetterKind != null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 220, maxWidth: 380),
+                child: TextField(
+                  controller: _templateSearchCtrl,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    hintText: 'ابحث باسم الوزارة، الدائرة، الموضوع أو نوع الكتاب...',
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _templateSearchCtrl.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                          ),
+                  ),
+                  onChanged: (v) => setState(() => _searchQuery = v.trim()),
+                ),
+              ),
+              OutlinedButton.icon(
+                key: const ValueKey('ministry-filter-button'),
+                onPressed: _showMinistryFilterDialog,
+                icon: _filterMinistryId == null
+                    ? const Icon(Icons.account_balance_outlined, size: 18)
+                    : Image.asset(
+                        _ministryLogoAsset(_filterMinistryId!)!,
+                        width: 20,
+                        height: 20,
+                        fit: BoxFit.contain,
+                      ),
+                label: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 230),
+                  child: Text(
+                    selectedLabel,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
+              if (hasFilters)
+                TextButton.icon(
+                  onPressed: _resetTemplateFilters,
+                  icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                  label: const Text('مسح التصفية'),
+                ),
+            ],
+          ),
+          if (selectedSpec != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                children: [
+                  _directorateChip('مركز الوزارة والدوائر', null),
+                  _directorateChip(
+                    selectedSpec.isMinistry ? 'مركز الوزارة فقط' : 'مركز الهيئة فقط',
+                    '__hq__',
+                  ),
+                  for (final d in selectedSpec.directorates)
+                    _directorateChip(d.nameAr, d.nameAr),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: FilterChip(
+                    avatar: const Icon(Icons.view_agenda_outlined, size: 16),
+                    label: const Text('تجميع حسب الوزارة',
+                        style: TextStyle(fontSize: 11.5)),
+                    selected: _groupByMinistry,
+                    onSelected: (v) => setState(() => _groupByMinistry = v),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: ChoiceChip(
+                    label:
+                        const Text('كل الأنواع', style: TextStyle(fontSize: 11.5)),
+                    selected: _filterLetterKind == null,
+                    onSelected: (_) =>
+                        setState(() => _filterLetterKind = null),
+                  ),
+                ),
+                for (final kind in OfficialLetterKind.values)
+                  if (kind != OfficialLetterKind.general &&
+                      kind != OfficialLetterKind.internalMemo)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: ChoiceChip(
+                        label: Text(kind.labelAr,
+                            style: const TextStyle(fontSize: 11.5)),
+                        selected: _filterLetterKind == kind,
+                        onSelected: (_) =>
+                            setState(() => _filterLetterKind = kind),
+                      ),
+                    ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '$resultCount نموذجاً معروضاً من أصل ${_builtInTemplates.length} • '
+            '${IraqiMinistryCatalog.entities.length} وزارة وهيئة اتحادية ودوائرها التابعة',
+            style: TextStyle(fontSize: 11, color: colors.secondaryText),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _directorateChip(String label, String? value) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 11.5)),
+        selected: _filterDirectorateName == value,
+        onSelected: (_) => setState(() => _filterDirectorateName = value),
+      ),
+    );
+  }
+
+  Widget _buildGroupedByMinistryView(List<OfficialTemplate> templates) {
+    final grouped = <String, List<OfficialTemplate>>{};
+    for (final t in templates) {
+      final key = t.ministryId ?? t.category;
+      grouped.putIfAbsent(key, () => []).add(t);
+    }
+    final orderedKeys = <String>[
+      for (final e in IraqiMinistryCatalog.entities)
+        if (grouped.containsKey(e.id)) e.id,
+      for (final k in grouped.keys)
+        if (IraqiMinistryCatalog.byId(k) == null) k,
+    ];
+
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 24, top: 8),
+      itemCount: orderedKeys.length,
+      itemBuilder: (context, index) {
+        final key = orderedKeys[index];
+        final list = grouped[key]!;
+        final title = _ministryDisplayName(key, list);
+        final spec = IraqiMinistryCatalog.byId(key);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(
+                        color: Color(spec?.primaryColorValue ?? 0xFF0F2744)
+                            .withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Image.asset(
+                      _ministryLogoAsset(key)!,
+                      fit: BoxFit.contain,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        Text(
+                          spec != null
+                              ? '4 نماذج لمركز الجهة + ${spec.directorates.length * 2} نموذجاً للدوائر التابعة'
+                              : 'نماذج مرجعية رسمية مطابقة للكتب العراقية',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: context.appColors.secondaryText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() {
+                      _filterMinistryId = key;
+                      _filterDirectorateName = null;
+                      _groupByMinistry = false;
+                    }),
+                    child: Text('عرض الكل (${list.length})'),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: 352,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                itemCount: list.length,
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
+                itemBuilder: (_, i) => SizedBox(
+                  width: 232,
+                  child: _buildTemplateCard(list[i], isCustom: false),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Divider(height: 1, indent: 16, endIndent: 16),
+          ],
+        );
+      },
+    );
+  }
+
+  Future<void> _showMinistryFilterDialog() async {
+    String query = '';
+    final counts = <String, int>{};
+    for (final t in _builtInTemplates) {
+      if (t.ministryId != null) {
+        counts[t.ministryId!] = (counts[t.ministryId!] ?? 0) + 1;
+      }
+    }
+
+    final selected = await showDialog<String?>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          bool matches(String name) =>
+              query.isEmpty || name.contains(query);
+          final ministries = IraqiMinistryCatalog.ministries
+              .where((m) => matches(m.nameAr))
+              .toList();
+          final bodies = IraqiMinistryCatalog.entities
+              .where((m) => !m.isMinistry && matches(m.nameAr))
+              .toList();
+          const extraIds = ['parliament', 'governorates', 'presidency'];
+          final extras = extraIds
+              .where((id) =>
+                  counts.containsKey(id) &&
+                  matches(_ministryDisplayName(id, _builtInTemplates)))
+              .toList();
+
+          Widget tile(String? id, String title, String subtitle) {
+            return ListTile(
+              dense: true,
+              selected: _filterMinistryId == id,
+              leading: id == null
+                  ? const Icon(Icons.apps_outlined)
+                  : Image.asset(
+                      _ministryLogoAsset(id)!,
+                      width: 34,
+                      height: 34,
+                      fit: BoxFit.contain,
+                    ),
+              title: Text(title, style: const TextStyle(fontSize: 13)),
+              subtitle: Text(subtitle, style: const TextStyle(fontSize: 11)),
+              onTap: () => Navigator.of(ctx).pop(id ?? '__all__'),
+            );
+          }
+
+          return AlertDialog(
+            title: const Text('اختر الوزارة أو الجهة الرسمية',
+                style: TextStyle(fontSize: 16)),
+            contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+            content: SizedBox(
+              width: 460,
+              height: 520,
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: TextField(
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        prefixIcon: Icon(Icons.search, size: 20),
+                        hintText: 'بحث عن وزارة أو هيئة...',
+                      ),
+                      onChanged: (v) =>
+                          setDialogState(() => query = v.trim()),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Expanded(
+                    child: ListView(
+                      children: [
+                        tile(
+                          null,
+                          'جميع الوزارات والهيئات',
+                          '${_builtInTemplates.length} نموذجاً رسمياً',
+                        ),
+                        const Divider(height: 8),
+                        const Padding(
+                          padding: EdgeInsets.symmetric(
+                              horizontal: 14, vertical: 4),
+                          child: Text(
+                            'الوزارات الاتحادية (25)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.bold,
+                              color: AppTheme.accentGold,
+                            ),
+                          ),
+                        ),
+                        for (final m in ministries)
+                          tile(
+                            m.id,
+                            m.nameAr,
+                            '${counts[m.id] ?? 0} نموذجاً • ${m.directorates.length} دوائر تابعة',
+                          ),
+                        if (bodies.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 4),
+                            child: Text(
+                              'الرئاسات والهيئات الاتحادية',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.accentGold,
+                              ),
+                            ),
+                          ),
+                          for (final m in bodies)
+                            tile(
+                              m.id,
+                              m.nameAr,
+                              '${counts[m.id] ?? 0} نموذجاً • ${m.directorates.length} دوائر تابعة',
+                            ),
+                        ],
+                        if (extras.isNotEmpty) ...[
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 4),
+                            child: Text(
+                              'جهات تشريعية ومحلية (نماذج مرجعية)',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: AppTheme.accentGold,
+                              ),
+                            ),
+                          ),
+                          for (final id in extras)
+                            tile(
+                              id,
+                              _ministryDisplayName(id, _builtInTemplates),
+                              '${counts[id]} نموذجاً مرجعياً',
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('إلغاء'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (selected == null || !mounted) return; // dismissed without choosing
+    setState(() {
+      _filterMinistryId = selected == '__all__' ? null : selected;
+      _filterDirectorateName = null;
+      _groupByMinistry = false;
+    });
+  }
+
+  Widget _buildTemplatesGrid(
+    List<OfficialTemplate> templates, {
+    required bool isCustom,
+  }) {
+    final filtered = templates.where(_matchesSearch).toList();
+
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Text(
-                'مكتبة الشعارات والأختام والتواقيع',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                onPressed: _importAssetFromDisk,
-                icon: const Icon(Icons.upload_file),
-                label: const Text('استيراد أصل جديد'),
-              ),
-            ],
+          child: TextField(
+            decoration: const InputDecoration(
+              prefixIcon: Icon(Icons.search),
+              hintText: 'بحث في قوالبي المحفوظة...',
+            ),
+            onChanged: (v) => setState(() => _searchQuery = v.trim()),
           ),
         ),
         Expanded(
-          child: _assets.isEmpty
-              ? const Center(
-                  child: Text(
-                    'مكتبة الأصول فارغة. استورد شعاراتك وأختامك وتواقيعك لاستخدامها في الكتب الرسمية.',
+          child: filtered.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      isCustom
+                          ? 'لم تقم بحفظ أي قوالب مخصصة بعد. يمكنك حفظ أي كتاب كقالب من داخل المحرر.'
+                          : 'لا توجد قوالب مطابقة للبحث.',
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 )
-              : ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  itemCount: _assets.length,
-                  separatorBuilder: (_, __) => const Divider(height: 1),
-                  itemBuilder: (context, index) {
-                    final asset = _assets[index];
-                    return ListTile(
-                      leading: const Icon(Icons.image_outlined),
-                      title: Text(asset.name),
-                      subtitle: Text(asset.category),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline, color: Colors.red),
-                        onPressed: () async {
-                          final deleted = await widget.repository
-                              .deleteAssetSafely(asset.id);
-                          if (!deleted && context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text(
-                                  'لا يمكن حذف هذا الأصل لأنه مستخدم في أحد المشاريع المحفوظة.',
-                                ),
-                              ),
-                            );
-                          }
-                          await _refreshData();
-                        },
-                      ),
-                    );
-                  },
-                ),
+              : _buildTemplateGrid(filtered, isCustom: isCustom),
         ),
       ],
+    );
+  }
+
+  Widget _buildTemplateGrid(
+    List<OfficialTemplate> templates, {
+    required bool isCustom,
+  }) {
+    return GridView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: 270,
+        mainAxisExtent: 352,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 14,
+      ),
+      itemCount: templates.length,
+      itemBuilder: (context, index) =>
+          _buildTemplateCard(templates[index], isCustom: isCustom),
+    );
+  }
+
+  Widget _buildTemplateCard(
+    OfficialTemplate tpl, {
+    required bool isCustom,
+  }) {
+    final colors = context.appColors;
+    final spec = IraqiMinistryCatalog.byId(tpl.ministryId);
+    final logoAsset = tpl.ministryId == null
+        ? null
+        : _ministryLogoAsset(tpl.ministryId!);
+    final basePillColor = Color(spec?.primaryColorValue ?? 0xFF0F2744);
+    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
+    final pillColor = isDarkTheme
+        ? (Color.lerp(basePillColor, Colors.white, 0.65) ?? basePillColor)
+        : basePillColor;
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _openEditor(
+          TemplateEngine.instantiateTemplate(tpl),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    color: colors.subtleFill,
+                    padding: const EdgeInsets.all(10),
+                    child: DocumentPreviewWidget(
+                      page: tpl.document.pages.first,
+                    ),
+                  ),
+                  if (tpl.referenceImageAsset != null)
+                    Positioned(
+                      top: 8,
+                      left: 8,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppTheme.accentGold.withValues(alpha: 0.92),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Text(
+                          'نموذج مرجعي',
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            color: Colors.white,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            SizedBox(
+              height: 122,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        if (logoAsset != null) ...[
+                          Image.asset(
+                            logoAsset,
+                            width: 20,
+                            height: 20,
+                            fit: BoxFit.contain,
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                        Expanded(
+                          child: Text(
+                            tpl.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                            ),
+                          ),
+                        ),
+                        if (isCustom)
+                          InkWell(
+                            onTap: () async {
+                              await widget.repository
+                                  .deleteCustomTemplate(tpl.id);
+                              await _refreshData();
+                            },
+                            child: const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.delete_outline,
+                                size: 18,
+                                color: Colors.red,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pillColor.withValues(alpha: 0.10),
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            tpl.letterKind == OfficialLetterKind.general
+                                ? 'قالب رسمي'
+                                : tpl.letterKind.labelAr,
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: pillColor,
+                              fontWeight: FontWeight.bold,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            tpl.directorateName ?? tpl.category,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: colors.accent,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Expanded(
+                      child: Text(
+                        tpl.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.35,
+                          color: colors.secondaryText,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------- assets
+
+  Widget _buildAssetsSection() {
+    final colors = context.appColors;
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          sliver: SliverToBoxAdapter(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                const Text(
+                  'مكتبة الشعارات الرسمية والأختام والتواقيع',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+                ElevatedButton.icon(
+                  onPressed: _importAssetFromDisk,
+                  icon: const Icon(Icons.upload_file),
+                  label: const Text('استيراد أصل جديد'),
+                ),
+              ],
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          sliver: SliverToBoxAdapter(
+            child: Text(
+              'الشعارات الرسمية العراقية المدمجة (${_officialLogos.length} شعاراً) — تعمل دون إنترنت وتُدرج من المحرر',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.bold,
+                color: colors.accent,
+              ),
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 160,
+              mainAxisExtent: 140,
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final logo = _officialLogos[index];
+                return Card(
+                  margin: EdgeInsets.zero,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => _showOfficialLogoDetails(logo),
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: Image.asset(
+                              logo.assetPath,
+                              fit: BoxFit.contain,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            logo.nameAr,
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+              childCount: _officialLogos.length,
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          sliver: SliverToBoxAdapter(
+            child: Text(
+              'أصولي المستوردة (${_assets.length})',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ),
+        if (_assets.isEmpty)
+          const SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'لم تستورد أي أصول مخصصة بعد. استورد شعاراتك وأختامك وتواقيعك لاستخدامها في الكتب الرسمية.',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          )
+        else
+          SliverList(
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                if (index.isOdd) return const Divider(height: 1);
+                final asset = _assets[index ~/ 2];
+                return ListTile(
+                  leading: const Icon(Icons.image_outlined),
+                  title: Text(asset.name),
+                  subtitle: Text(asset.category),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline, color: Colors.red),
+                    onPressed: () async {
+                      final deleted =
+                          await widget.repository.deleteAssetSafely(asset.id);
+                      if (!deleted && context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'لا يمكن حذف هذا الأصل لأنه مستخدم في أحد المشاريع المحفوظة.',
+                            ),
+                          ),
+                        );
+                      }
+                      await _refreshData();
+                    },
+                  ),
+                );
+              },
+              childCount: _assets.length * 2 - 1,
+            ),
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 80)),
+      ],
+    );
+  }
+
+  void _showOfficialLogoDetails(OfficialLogoEntry logo) {
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(logo.nameAr, style: const TextStyle(fontSize: 15)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 180,
+              height: 180,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Image.asset(logo.assetPath, fit: BoxFit.contain),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'شعار رسمي شفاف عالي الدقة مدمج في التطبيق. يمكنك إدراجه في أي كتاب من زر «الشعارات الرسمية للوزارات» داخل المحرر.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إغلاق'),
+          ),
+          if (logo.ministryId != null)
+            ElevatedButton.icon(
+              onPressed: () {
+                Navigator.of(ctx).pop();
+                setState(() {
+                  _selectedSection = 1;
+                  _filterMinistryId = logo.ministryId;
+                  _filterDirectorateName = null;
+                  _groupByMinistry = false;
+                });
+              },
+              icon: const Icon(Icons.auto_awesome_mosaic_outlined, size: 18),
+              label: const Text('نماذج الجهة'),
+            ),
+        ],
+      ),
     );
   }
 

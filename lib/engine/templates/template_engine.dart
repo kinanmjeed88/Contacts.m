@@ -1,15 +1,27 @@
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/constants.dart';
 import '../../domain/document_models.dart';
 import 'additional_templates.dart';
+import 'ministry_templates.dart';
 
 class TemplateEngine {
   static const _uuid = Uuid();
 
+  static List<OfficialTemplate>? _builtInCache;
+
   static String _id() => _uuid.v4();
 
+  /// Number of original reference-image templates (kept for tests & docs).
+  static const int legacyReferenceTemplateCount = 19;
+
+  /// All built-in templates: the full Iraqi ministry & affiliated-directorate
+  /// library plus the 19 upgraded reference-image models. Built once and cached.
   static List<OfficialTemplate> builtInTemplates() {
-    return [
+    final cached = _builtInCache;
+    if (cached != null) return cached;
+
+    final legacy = <OfficialTemplate>[
       _ministryClassicFramed(),
       _federalBilingual(),
       _parliamentaryBilingual(),
@@ -17,7 +29,23 @@ class TemplateEngine {
       _schoolStudentStatusForm(),
       _councilMeetingAgenda(),
       ...AdditionalOfficialTemplates.all(),
-    ];
+    ].map(MinistryOfficialTemplates.upgradeLegacy).toList();
+
+    final ministryLibrary = MinistryOfficialTemplates.all();
+    final all = <OfficialTemplate>[...ministryLibrary, ...legacy];
+    _builtInCache = List<OfficialTemplate>.unmodifiable(all);
+    return _builtInCache!;
+  }
+
+  static List<OfficialTemplate> templatesForMinistry(String ministryId) {
+    return builtInTemplates()
+        .where((t) => t.ministryId == ministryId)
+        .toList(growable: false);
+  }
+
+  @visibleForTesting
+  static void debugClearCache() {
+    _builtInCache = null;
   }
 
   static OfficialDocument createBlankDocument({String name = 'كتاب رسمي جديد'}) {
