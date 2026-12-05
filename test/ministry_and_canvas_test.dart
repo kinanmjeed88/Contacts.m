@@ -305,6 +305,9 @@ void main() {
         (tester.getTopLeft(paperFinder) - pageOriginBefore).distance,
         lessThan(0.5),
       );
+      // A sub-18 px drag keeps DoubleTapGestureRecognizer's 300 ms window
+      // alive; let it expire before the test harness checks for timers.
+      await tester.pump(const Duration(milliseconds: 350));
     });
 
     testWidgets('first rail button activates Select tool and hand pans',
