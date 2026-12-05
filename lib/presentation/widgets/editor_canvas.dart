@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
@@ -319,11 +321,17 @@ class _EditorCanvasState extends State<EditorCanvas> {
     const bubbleWidth = 300.0;
     const bubbleMaxHeight = 190.0;
     final maxLeft = (viewport.width - bubbleWidth - 16).clamp(0.0, pageW);
-    final maxTop = (viewport.height - bubbleMaxHeight - 16)
-        .clamp(0.0, pageH);
+    // The bubble is clipped by the page Stack, so its top must leave room for
+    // its own height. Clamping to `pageH` alone overflowed the canvas whenever
+    // the edited cell sat low on the sheet.
+    final maxTop = (pageH - bubbleMaxHeight - 6)
+        .clamp(0.0, math.max(0.0, pageH - bubbleMaxHeight - 6));
     final bubbleLeft = (cell.left * pxPerMm).clamp(0.0, maxLeft);
-    final bubbleTop =
-        (cell.bottom * pxPerMm + 6).clamp(0.0, maxTop);
+    // Prefer below the cell; flip above it when there is no room.
+    final below = cell.bottom * pxPerMm + 6;
+    final above = cell.top * pxPerMm - bubbleMaxHeight - 6;
+    final bubbleTop = (below <= maxTop || above < 0 ? below : above)
+        .clamp(0.0, maxTop);
 
     final colors = Theme.of(context).colorScheme;
 
@@ -372,51 +380,48 @@ class _EditorCanvasState extends State<EditorCanvas> {
                 Container(
                   constraints: const BoxConstraints(
                     minHeight: 30,
-                    maxHeight: bubbleMaxHeight,
+                    maxHeight: bubbleMaxHeight - 70,
                   ),
                   decoration: BoxDecoration(
                     color: Colors.white,
                     border: Border.all(color: const Color(0xFF94A3B8)),
                   ),
-                  child: IntrinsicHeight(
-                    child: TextField(
-                      controller: _cellTextController,
-                      focusNode: _cellFocusNode,
-                      maxLines: null,
-                      keyboardType: TextInputType.multiline,
-                      textDirection: TextDirection.rtl,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontFamily: table.textStyle.fontFamily,
-                        fontSize: baseFont.clamp(11.0, 20.0),
-                        fontWeight: row == 0
-                            ? FontWeight.bold
-                            : FontWeight.normal,
-                        color: const Color(0xFF111827),
-                        height: 1.35,
+                  child: TextField(
+                    controller: _cellTextController,
+                    focusNode: _cellFocusNode,
+                    maxLines: null,
+                    keyboardType: TextInputType.multiline,
+                    textDirection: TextDirection.rtl,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontFamily: table.textStyle.fontFamily,
+                      fontSize: baseFont.clamp(11.0, 20.0),
+                      fontWeight:
+                          row == 0 ? FontWeight.bold : FontWeight.normal,
+                      color: const Color(0xFF111827),
+                      height: 1.35,
+                    ),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      isDense: true,
+                      filled: false,
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
                       ),
-                      decoration: const InputDecoration(
-                        border: InputBorder.none,
-                        enabledBorder: InputBorder.none,
-                        focusedBorder: InputBorder.none,
-                        isDense: true,
-                        filled: false,
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 6,
-                        ),
-                        hintText: 'اكتب نص الخلية…',
-                        hintStyle: TextStyle(
-                          fontSize: 12,
-                          color: Colors.black38,
-                        ),
+                      hintText: 'اكتب نص الخلية…',
+                      hintStyle: TextStyle(
+                        fontSize: 12,
+                        color: Colors.black38,
                       ),
-                      onChanged: (value) => ctrl.updateTableCellText(
-                        table.id,
-                        row,
-                        col,
-                        value,
-                      ),
+                    ),
+                    onChanged: (value) => ctrl.updateTableCellText(
+                      table.id,
+                      row,
+                      col,
+                      value,
                     ),
                   ),
                 ),

@@ -75,6 +75,15 @@ class ThemeController extends ChangeNotifier {
     _preferences = preferences;
   }
 
+  /// Restores the pristine singleton state so one test cannot leak a theme
+  /// choice (or the "already loaded" latch) into the next one.
+  @visibleForTesting
+  void debugReset({ThemeMode mode = ThemeMode.system}) {
+    _preferences = null;
+    _loaded = false;
+    _mode = mode;
+  }
+
   static ThemeMode? _parse(String? raw) {
     if (raw == null) return null;
     for (final mode in ThemeMode.values) {

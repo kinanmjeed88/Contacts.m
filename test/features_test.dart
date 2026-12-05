@@ -20,6 +20,8 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('Theme mode (requirement 3)', () {
+    setUp(ThemeController.instance.debugReset);
+
     test('toggles, reports state and survives a JSON-free round trip', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       final controller = ThemeController.instance;
@@ -108,7 +110,9 @@ void main() {
 
     test('typing grows the table so cells fit their text', () {
       final ctrl = DocumentController(TemplateEngine.createBlankDocument());
-      final table = ctrl.addTableElement(rows: 2, cols: 2);
+      // A deliberately tight table: the point of the test is that typing has to
+      // grow it, so it must not start with spare vertical room.
+      final table = ctrl.addTableElement(rows: 2, cols: 2, height: 16);
       ctrl.startEditingTableCell(table.id, 1, 0);
       final before = ctrl.activePage.elements.firstWhere(
         (e) => e.id == table.id,

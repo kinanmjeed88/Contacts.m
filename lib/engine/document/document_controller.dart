@@ -486,8 +486,11 @@ class DocumentController extends ChangeNotifier {
         final lines = el.tableCellLineCount(r, c, pxPerMmOverride: pxPerMm);
         if (lines > maxLines) maxLines = lines;
       }
+      // Line height mirrors the renderer (1.35 em) and the vertical cell
+      // padding is counted twice, once per side — the old 2.1 factor left
+      // growing tables a hair short of their text.
       final needed =
-          maxLines * el.tableFontSizeMm * 1.35 + el.cellPaddingMm * 2.1;
+          maxLines * el.tableFontSizeMm * 1.35 + el.cellPaddingMm * 2 * 1.05;
       rowHeights.add(needed.clamp(4.0, 220.0));
     }
 
@@ -513,7 +516,7 @@ class DocumentController extends ChangeNotifier {
         )..layout();
         widest = widest > painter.width / pxPerMm ? widest : painter.width / pxPerMm;
       }
-      final needed = widest + el.cellPaddingMm * 2.1;
+      final needed = widest + el.cellPaddingMm * 2 * 1.05;
       if (needed > colWidths[c]) colWidths[c] = needed;
     }
 

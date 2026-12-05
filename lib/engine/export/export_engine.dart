@@ -218,6 +218,10 @@ class ExportEngine {
         lockParentWindow: true,
       );
       if (chosen == null) return null;
+      // The real plugin either writes the bytes itself (Android SAF/web) or
+      // only reports a path (desktop). Mirror both contracts here so tests and
+      // future platforms cannot end up with a "saved" file on disk.
+      await _persistIfMissing(chosen, bytes);
       return ExportResult(
         filePath: chosen,
         fileName: p.basename(chosen),
@@ -243,18 +247,24 @@ class ExportEngine {
 
     // Desktop platforms return a path but never write the bytes; Android has
     // already persisted them through the content resolver.
-    if (!Platform.isAndroid) {
-      final file = File(targetPath);
-      if (!await file.exists() || (await file.length()) != bytes.length) {
-        await saveExportToFile(bytes: bytes, filePath: targetPath);
-      }
-    }
+    await _persistIfMissing(targetPath, bytes);
 
     return ExportResult(
       filePath: targetPath,
       fileName: p.basename(targetPath),
       userConfirmed: true,
     );
+  }
+
+  /// Writes [bytes] to [path] unless the platform already wrote a file of the
+  /// expected size there. Android/web persist the file inside `saveFile`, so a
+  /// matching length means the write is complete and must not be repeated.
+  static Future<void> _persistIfMissing(String path, Uint8List bytes) async {
+    // Android/web already wrote the bytes inside `saveFile`.
+    if (Platform.isAndroid) return;
+    final file = File(path);
+    if (await file.exists() && await file.length() == bytes.length) return;
+    await saveExportToFile(bytes: bytes, filePath: path);
   }
 
   /// Saves an exported PDF or image exclusively inside `<Downloads>/KutubOfficialStudio/`.
