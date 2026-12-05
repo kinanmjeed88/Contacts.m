@@ -259,7 +259,7 @@ void main() {
         height: 40,
         tableRows: 2,
         tableCols: 2,
-        tableData: const [
+        tableData: [
           ['a', 'b'],
           ['c', 'd'],
         ],
