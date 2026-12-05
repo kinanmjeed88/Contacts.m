@@ -320,18 +320,20 @@ class _EditorCanvasState extends State<EditorCanvas> {
     final viewport = MediaQuery.maybeSizeOf(context) ?? Size(pageW, pageH);
     const bubbleWidth = 300.0;
     const bubbleMaxHeight = 190.0;
-    final maxLeft = (viewport.width - bubbleWidth - 16).clamp(0.0, pageW);
+    final maxLeft =
+        math.max(0.0, viewport.width - bubbleWidth - 16).clamp(0.0, pageW).toDouble();
     // The bubble is clipped by the page Stack, so its top must leave room for
     // its own height. Clamping to `pageH` alone overflowed the canvas whenever
     // the edited cell sat low on the sheet.
-    final maxTop = (pageH - bubbleMaxHeight - 6)
-        .clamp(0.0, math.max(0.0, pageH - bubbleMaxHeight - 6));
-    final bubbleLeft = (cell.left * pxPerMm).clamp(0.0, maxLeft);
+    final maxTop =
+        math.max(0.0, pageH - bubbleMaxHeight - 6).toDouble();
+    final bubbleLeft = (cell.left * pxPerMm).clamp(0.0, maxLeft).toDouble();
     // Prefer below the cell; flip above it when there is no room.
     final below = cell.bottom * pxPerMm + 6;
     final above = cell.top * pxPerMm - bubbleMaxHeight - 6;
     final bubbleTop = (below <= maxTop || above < 0 ? below : above)
-        .clamp(0.0, maxTop);
+        .clamp(0.0, maxTop)
+        .toDouble();
 
     final colors = Theme.of(context).colorScheme;
 
