@@ -433,13 +433,22 @@ void main() {
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('وزارة الصحة'));
+      await tester.tap(find.widgetWithText(ListTile, 'وزارة الصحة'));
       await settleWithRealIo(tester);
 
       // Directorate filter chips appear for the selected ministry.
-      expect(find.text('مركز الوزارة فقط'), findsOneWidget);
-      await tester.tap(find.text('مركز الوزارة فقط'));
+      final hqChip = find.widgetWithText(ChoiceChip, 'مركز الوزارة فقط');
+      expect(hqChip, findsOneWidget);
+      await tester.tap(hqChip);
       await settleWithRealIo(tester);
+      final expectedHqCount = TemplateEngine.builtInTemplates()
+          .where((t) => t.ministryId == 'health' && t.directorateName == null)
+          .length;
+      expect(expectedHqCount, greaterThanOrEqualTo(4));
+      expect(
+        find.textContaining('$expectedHqCount نموذجاً معروضاً'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
 
       await tester.runAsync(() => tempDir!.delete(recursive: true));
