@@ -528,7 +528,7 @@ class MinistryOfficialTemplates {
         w: arWidth,
         h: 23,
         z: 6,
-        fieldKey: d != null ? 'directorate' : 'ministry',
+        fieldKey: 'issuer_ar',
         text: arHeader,
         font: font,
         size: arSize,

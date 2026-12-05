@@ -185,7 +185,7 @@ void main() {
       );
       final els = ctrl.activePage.elements;
       expect(
-        els.firstWhere((e) => e.id == 'hd_ar').text,
+        els.firstWhere((e) => e.fieldKey == 'issuer_ar').text,
         contains('دائرة الأمور الصيدلانية'),
       );
       expect(
@@ -258,10 +258,10 @@ void main() {
         reason: 'The page must stay completely fixed during handle resize',
       );
 
-      // 2. Drag the element body itself.
+      // 2. Drag from the element body's centre on screen.
       final overlay =
           find.byKey(ValueKey('element-overlay-${el.id}'));
-      await tester.drag(overlay, const Offset(-30, 25));
+      await tester.dragFrom(tester.getCenter(overlay), const Offset(-30, 25));
       await tester.pump();
 
       final moved = ctrl.activePage.elements.firstWhere((e) => e.id == el.id);
