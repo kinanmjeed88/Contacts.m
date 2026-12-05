@@ -9,6 +9,7 @@ import '../../domain/document_models.dart';
 import '../../engine/persistence/project_repository.dart';
 import '../../engine/templates/ministry_catalog.dart';
 import '../../engine/templates/template_engine.dart';
+import '../widgets/developer_info_card.dart';
 import '../widgets/document_preview.dart';
 import '../widgets/flip_coin_theme_switch.dart';
 import 'editor_screen.dart';
@@ -1418,6 +1419,15 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 24),
+        const Align(
+          alignment: Alignment.center,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: 560),
+            child: DeveloperInfoSection(),
+          ),
+        ),
+        const SizedBox(height: 12),
       ],
     );
   }
