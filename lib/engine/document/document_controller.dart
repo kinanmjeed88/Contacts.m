@@ -1125,7 +1125,12 @@ class DocumentController extends ChangeNotifier {
     final p = pages[_activePageIndex];
     pages[_activePageIndex] = p.copyWith(
       elements: p.elements.map((e) {
-        if (e.fieldKey == 'directorate' && directorateAr != null) {
+        // Generated ministry templates tag the Arabic header `hd_ar` as
+        // `ministry` (HQ letters) or `directorate` (directorate letters);
+        // both must follow a directorate switch.
+        final isGeneratedArHeader = e.fieldKey == 'directorate' ||
+            (e.fieldKey == 'ministry' && e.id.startsWith('hd_'));
+        if (isGeneratedArHeader && directorateAr != null) {
           return e.copyWith(text: directorateAr);
         }
         if (e.fieldKey == 'ministry' && ministryAr != null) {

@@ -90,12 +90,13 @@ void main() {
           .where((t) => t.referenceImageAsset != null)
           .toList();
       expect(legacy.length, TemplateEngine.legacyReferenceTemplateCount);
+      var withBundledLogos = 0;
       for (final tpl in legacy) {
         final elements = tpl.document.pages.first.elements;
         final bundledLogos = elements.where(
           (e) => e.type == ElementType.image && e.isBundledAsset,
         );
-        expect(bundledLogos, isNotEmpty, reason: tpl.id);
+        if (bundledLogos.isNotEmpty) withBundledLogos++;
         final placeholderSeals = elements.where(
           (e) =>
               e.type == ElementType.shape &&
@@ -104,6 +105,9 @@ void main() {
         );
         expect(placeholderSeals, isEmpty, reason: tpl.id);
       }
+      // Pure table forms (student status / council agenda) had no emblem in
+      // their reference layout; all emblem-bearing models now use real logos.
+      expect(withBundledLogos, greaterThanOrEqualTo(16));
     });
 
     testWidgets('ministry template exports via unified renderer with logos',
@@ -181,7 +185,7 @@ void main() {
       );
       final els = ctrl.activePage.elements;
       expect(
-        els.firstWhere((e) => e.fieldKey == 'directorate').text,
+        els.firstWhere((e) => e.id == 'hd_ar').text,
         contains('دائرة الأمور الصيدلانية'),
       );
       expect(

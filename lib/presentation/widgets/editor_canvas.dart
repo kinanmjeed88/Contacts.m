@@ -799,116 +799,131 @@ class _EditorCanvasState extends State<EditorCanvas> {
     final heightPx = (el.height * pxPerMm).clamp(10.0, 6000.0);
     final minTouch = 28.0 / screenScale;
 
+    // RenderStack never hit-tests children outside its own bounds (even with
+    // Clip.none). To keep all 8 resize handles — including their outer halves
+    // and the exact bottom/right corner centres — 100% hittable, a selected,
+    // unlocked element gets an interactive outset ring larger than the 18 px
+    // handle radius. The inner box still matches the element's exact bounds
+    // for dragging, tapping and border drawing.
+    final isThin = widthPx < minTouch || heightPx < minTouch;
+    final outset = isSelected && !el.locked && !isPanMode
+        ? 20.0 / screenScale
+        : (!isSelected && isThin && !borderOnlyHit
+            ? math.max(0.0, (minTouch - math.min(widthPx, heightPx)) / 2)
+            : 0.0);
+
+    final inner = _BorderOnlyHitBox(
+      borderOnly: borderOnlyHit,
+      slop: borderSlop,
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _markElementPointerDown(),
+        child: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTapDown: (_) => _markElementPointerDown(),
+          onTapUp: (details) {
+            _endManipulation();
+            if (el.type == ElementType.table && !el.locked) {
+              if (!isSelected || ctrl.isEditingTableCell) {
+                // First tap selects the table (and shows resize handles);
+                // a second tap on the already-selected table edits cells.
+                if (ctrl.tableEditingElementId != el.id) {
+                  ctrl.selectElement(el.id);
+                }
+                if (isSelected) {
+                  final local = details.localPosition / pxPerMm;
+                  final cell = _cellAt(el, local.dx, local.dy);
+                  ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
+                }
+              } else {
+                final local = details.localPosition / pxPerMm;
+                final cell = _cellAt(el, local.dx, local.dy);
+                ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
+              }
+            } else {
+              if (!isSelected) ctrl.selectElement(el.id);
+            }
+          },
+          onDoubleTapDown: (d) => _lastDoubleTapLocal = d.localPosition,
+          onDoubleTap: () {
+            if (el.locked) return;
+            if (el.type == ElementType.text) {
+              ctrl.startEditingText(el.id);
+            } else if (el.type == ElementType.table) {
+              final local = (_lastDoubleTapLocal ?? Offset.zero) / pxPerMm;
+              final cell = _cellAt(el, local.dx, local.dy);
+              ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
+            }
+          },
+          onPanStart: (_) {
+            _beginManipulation();
+            if (!isSelected) ctrl.selectElement(el.id);
+            if (!el.locked) ctrl.recordSnapshotForDragStart();
+          },
+          onPanUpdate: (details) {
+            if (el.locked) return;
+            ctrl.moveSelectedBy(
+              details.delta.dx / pxPerMm,
+              details.delta.dy / pxPerMm,
+              recordHistory: false,
+            );
+          },
+          onPanEnd: (_) {
+            _endManipulation();
+            _snapSelectedPosition(ctrl);
+          },
+          onPanCancel: _endManipulation,
+          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+
     overlay.add(
       Positioned(
         key: ValueKey('element-overlay-${el.id}'),
-        left: el.x * pxPerMm,
-        top: el.y * pxPerMm,
-        width: widthPx,
-        height: heightPx,
+        left: el.x * pxPerMm - outset,
+        top: el.y * pxPerMm - outset,
+        width: widthPx + outset * 2,
+        height: heightPx + outset * 2,
         child: IgnorePointer(
           ignoring: isPanMode,
-          child: _BorderOnlyHitBox(
-            borderOnly: borderOnlyHit,
-            slop: borderSlop,
-            child: Listener(
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) => _markElementPointerDown(),
-              child: GestureDetector(
-                behavior: HitTestBehavior.translucent,
-                onTapDown: (_) => _markElementPointerDown(),
-                onTapUp: (details) {
-                  _endManipulation();
-                  if (el.type == ElementType.table && !el.locked) {
-                    if (!isSelected || ctrl.isEditingTableCell) {
-                      // First tap selects the table (and shows resize handles);
-                      // a second tap on the already-selected table edits cells.
-                      if (ctrl.tableEditingElementId != el.id) {
-                        ctrl.selectElement(el.id);
-                      }
-                      if (isSelected) {
-                        final local = details.localPosition / pxPerMm;
-                        final cell = _cellAt(el, local.dx, local.dy);
-                        ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
-                      }
-                    } else {
-                      final local = details.localPosition / pxPerMm;
-                      final cell = _cellAt(el, local.dx, local.dy);
-                      ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
-                    }
-                  } else {
-                    if (!isSelected) ctrl.selectElement(el.id);
-                  }
-                },
-                onDoubleTapDown: (d) => _lastDoubleTapLocal = d.localPosition,
-                onDoubleTap: () {
-                  if (el.locked) return;
-                  if (el.type == ElementType.text) {
-                    ctrl.startEditingText(el.id);
-                  } else if (el.type == ElementType.table) {
-                    final local =
-                        (_lastDoubleTapLocal ?? Offset.zero) / pxPerMm;
-                    final cell = _cellAt(el, local.dx, local.dy);
-                    ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
-                  }
-                },
-                onPanStart: (_) {
-                  _beginManipulation();
-                  if (!isSelected) ctrl.selectElement(el.id);
-                  if (!el.locked) ctrl.recordSnapshotForDragStart();
-                },
-                onPanUpdate: (details) {
-                  if (el.locked) return;
-                  ctrl.moveSelectedBy(
-                    details.delta.dx / pxPerMm,
-                    details.delta.dy / pxPerMm,
-                    recordHistory: false,
-                  );
-                },
-                onPanEnd: (_) {
-                  _endManipulation();
-                  _snapSelectedPosition(ctrl);
-                },
-                onPanCancel: _endManipulation,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    // Minimum touch target for very thin lines / small icons.
-                    if (!isSelected && (widthPx < minTouch || heightPx < minTouch))
-                      Positioned.fill(
-                        child: OverflowBox(
-                          minWidth: minTouch,
-                          minHeight: minTouch,
-                          maxWidth: math.max(widthPx, minTouch),
-                          maxHeight: math.max(heightPx, minTouch),
-                          child: const SizedBox.expand(),
-                        ),
-                      ),
-                    if (isSelected)
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              border: Border.all(
-                                color: borderColor,
-                                width: (1.5 / screenScale).clamp(0.8, 6.0),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    if (isSelected && !el.locked)
-                      ..._resizeHandles(
-                        el,
-                        ctrl,
-                        borderColor,
-                        pxPerMm,
-                        screenScale,
-                      ),
-                  ],
-                ),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Positioned(
+                left: outset,
+                top: outset,
+                width: widthPx,
+                height: heightPx,
+                child: inner,
               ),
-            ),
+              if (isSelected)
+                Positioned(
+                  left: outset,
+                  top: outset,
+                  width: widthPx,
+                  height: heightPx,
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(
+                          color: borderColor,
+                          width: (1.5 / screenScale).clamp(0.8, 6.0),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (isSelected && !el.locked && outset > 0)
+                ..._resizeHandles(
+                  el,
+                  ctrl,
+                  borderColor,
+                  pxPerMm,
+                  screenScale,
+                  outset: outset,
+                ),
+            ],
           ),
         ),
       ),
@@ -962,8 +977,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
     DocumentController ctrl,
     Color borderColor,
     double pxPerMm,
-    double screenScale,
-  ) {
+    double screenScale, {
+    required double outset,
+  }) {
     final safeScale = screenScale.clamp(0.2, 4.0);
     final cornerHit = 36.0 / safeScale;
     final edgeHit = 34.0 / safeScale;
@@ -1040,9 +1056,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
     // instead of being shadowed by the edge handles.
     return [
       Positioned(
-        left: -edgeThin / 2,
-        top: 0,
-        bottom: 0,
+        left: outset - edgeThin / 2,
+        top: outset,
+        bottom: outset,
         child: Center(
           child: dot(
             'left',
@@ -1056,9 +1072,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        right: -edgeThin / 2,
-        top: 0,
-        bottom: 0,
+        right: outset - edgeThin / 2,
+        top: outset,
+        bottom: outset,
         child: Center(
           child: dot(
             'right',
@@ -1072,9 +1088,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        left: 0,
-        right: 0,
-        top: -edgeThin / 2,
+        left: outset,
+        right: outset,
+        top: outset - edgeThin / 2,
         child: Center(
           child: dot(
             'top',
@@ -1088,9 +1104,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        left: 0,
-        right: 0,
-        bottom: -edgeThin / 2,
+        left: outset,
+        right: outset,
+        bottom: outset - edgeThin / 2,
         child: Center(
           child: dot(
             'bottom',
@@ -1104,8 +1120,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        left: -ch,
-        top: -ch,
+        left: outset - ch,
+        top: outset - ch,
         child: dot(
           'topLeft',
           const {ResizeEdge.left, ResizeEdge.top},
@@ -1116,8 +1132,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        right: -ch,
-        top: -ch,
+        right: outset - ch,
+        top: outset - ch,
         child: dot(
           'topRight',
           const {ResizeEdge.right, ResizeEdge.top},
@@ -1128,8 +1144,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        left: -ch,
-        bottom: -ch,
+        left: outset - ch,
+        bottom: outset - ch,
         child: dot(
           'bottomLeft',
           const {ResizeEdge.left, ResizeEdge.bottom},
@@ -1140,8 +1156,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
         ),
       ),
       Positioned(
-        right: -ch,
-        bottom: -ch,
+        right: outset - ch,
+        bottom: outset - ch,
         child: dot(
           'bottomRight',
           const {ResizeEdge.right, ResizeEdge.bottom},
