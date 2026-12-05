@@ -14,7 +14,7 @@ class DocumentRenderer {
   static final Set<String> _pendingLoads = <String>{};
   static final Set<String> _failedLoads = <String>{};
 
-  /// Notifies every `CustomPaint(repaint: cacheRevision)` whenever an image
+  /// Notifies every `DocumentPagePainter(repaint: cacheRevision)` when an image
   /// finishes decoding, so template cards and the live canvas refresh their
   /// official logos automatically without rebuilding the whole screen.
   static final ValueNotifier<int> cacheRevision = ValueNotifier<int>(0);
@@ -623,8 +623,8 @@ class DocumentPagePainter extends CustomPainter {
     this.showMargins = false,
     this.editingElementId,
     this.tableEditState,
-    Listenable? repaint,
-  }) : super(repaint: repaint);
+    super.repaint,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
