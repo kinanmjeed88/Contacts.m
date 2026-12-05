@@ -74,7 +74,7 @@ void main() {
     });
 
     test('free-form resize from any edge keeps the frame rectangle valid', () {
-      final el = DocElement(
+      const el = DocElement(
         id: 'f',
         name: 'frame',
         type: ElementType.frame,
@@ -249,7 +249,7 @@ void main() {
 
   group('Rendering parity', () {
     test('table cell metrics are deterministic across scales', () {
-      final el = DocElement(
+      const el = DocElement(
         id: 't',
         name: 't',
         type: ElementType.table,
