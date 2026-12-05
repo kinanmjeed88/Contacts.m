@@ -367,7 +367,8 @@ void main() {
       final paperFinder = find.byKey(const ValueKey('page-paper'));
       final beforePan = tester.getTopLeft(paperFinder);
       await tester.dragFrom(canvasCenter, const Offset(70, 45));
-      await tester.pump();
+      // Settle InteractiveViewer fling inertia + double-tap-to-fit window.
+      await tester.pumpAndSettle();
       expect(
         (tester.getTopLeft(paperFinder) - beforePan).distance,
         greaterThan(30),
@@ -379,6 +380,7 @@ void main() {
       await tester.pump();
       expect(tester.widget<IconButton>(selectBtn).isSelected, isTrue);
       expect(tester.widget<IconButton>(panBtn).isSelected, isFalse);
+      await tester.pump(const Duration(milliseconds: 350));
 
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
