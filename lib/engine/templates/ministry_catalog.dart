@@ -4,6 +4,7 @@
 /// Minister / director names are intentionally kept as editable placeholders
 /// (`السيد الوزير المحترم` / `الاسم الكامل`) so official letters never embed
 /// outdated office-holder names.
+library;
 
 class IraqiDirectorateSpec {
   final String id;

@@ -623,7 +623,8 @@ class DocumentPagePainter extends CustomPainter {
     this.showMargins = false,
     this.editingElementId,
     this.tableEditState,
-  });
+    Listenable? repaint,
+  }) : super(repaint: repaint);
 
   @override
   void paint(Canvas canvas, Size size) {

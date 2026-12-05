@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
 import '../../core/theme.dart';
@@ -366,11 +367,11 @@ class _EditorCanvasState extends State<EditorCanvas> {
                     Positioned.fill(
                       child: IgnorePointer(
                         child: CustomPaint(
-                          repaint: DocumentRenderer.cacheRevision,
                           painter: DocumentPagePainter(
                             page: page,
                             pxPerMm: pxPerMm,
                             includeEditorGuides: true,
+                            repaint: DocumentRenderer.cacheRevision,
                             showGrid: ctrl.showGrid,
                             gridSizeMm: ctrl.gridSizeMm,
                             showMargins: ctrl.showMargins,
