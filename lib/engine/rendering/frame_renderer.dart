@@ -376,7 +376,7 @@ class FrameRenderer {
       final path = Path()..moveTo(start.dx, start.dy);
       final segments = (length / step).ceil().clamp(1, 400);
       for (var i = 0; i < segments; i++) {
-        final point = (double t) => horizontal
+        Offset point(double t) => horizontal
             ? Offset(start.dx + length * t, start.dy)
             : Offset(start.dx, start.dy + length * t);
         final sign = i.isEven ? 1.0 : -1.0;

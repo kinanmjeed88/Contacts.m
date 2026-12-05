@@ -152,7 +152,9 @@ jobs:
 
   publish_demo_pages:
     name: Publish interactive demos to GitHub Pages
-    if: github.ref == 'refs/heads/searchidf' || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arena/44a9b3ab-contacts-m'
+    # Opt-in: enable GitHub Pages in the repository settings, then set the
+    # repository variable ENABLE_DEMO_PAGES=true (Settings → Variables).
+    if: vars.ENABLE_DEMO_PAGES == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

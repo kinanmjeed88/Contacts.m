@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
+import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/document/document_controller.dart';
 import '../../engine/rendering/document_renderer.dart';
@@ -394,18 +395,18 @@ class _EditorCanvasState extends State<EditorCanvas> {
                         color: const Color(0xFF111827),
                         height: 1.35,
                       ),
-                      decoration: InputDecoration(
+                      decoration: const InputDecoration(
                         border: InputBorder.none,
                         enabledBorder: InputBorder.none,
                         focusedBorder: InputBorder.none,
                         isDense: true,
                         filled: false,
-                        contentPadding: const EdgeInsets.symmetric(
+                        contentPadding: EdgeInsets.symmetric(
                           horizontal: 6,
                           vertical: 6,
                         ),
                         hintText: 'اكتب نص الخلية…',
-                        hintStyle: const TextStyle(
+                        hintStyle: TextStyle(
                           fontSize: 12,
                           color: Colors.black38,
                         ),
@@ -562,8 +563,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
     DocumentController ctrl,
     Color borderColor,
   ) {
-    const handle = 13.0;
-    final b = handle / 2;
+    const double handle = 13.0;
+    const double b = handle / 2;
 
     Widget dot(Set<ResizeEdge> edges, {MouseCursor? cursor, double size = handle}) {
       return MouseRegion(

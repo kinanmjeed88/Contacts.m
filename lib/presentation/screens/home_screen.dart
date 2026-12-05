@@ -2,7 +2,6 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import '../../core/constants.dart';
 import '../../core/theme.dart';
 import '../../core/theme_controller.dart';
@@ -97,7 +96,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 },
               ),
               ListTile(
-                leading: Icon(Icons.auto_awesome_mosaic_outlined,
+                leading: const Icon(Icons.auto_awesome_mosaic_outlined,
                     color: AppTheme.accentGold),
                 title: const Text('اختيار نموذج رسمي جاهز'),
                 subtitle: Text(

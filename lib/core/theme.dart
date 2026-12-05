@@ -280,14 +280,14 @@ class AppThemeColors {
     return const AppThemeColors(
       dark: false,
       surface: Colors.white,
-      surfaceAlt: const Color(0xFFF8FAFC),
+      surfaceAlt: Color(0xFFF8FAFC),
       border: AppTheme.borderSubtle,
       secondaryText: Color(0xFF5B6674),
       canvasBackdrop: AppTheme.canvasBackdrop,
       toolbar: Colors.white,
       accent: AppTheme.accentGold,
       primary: AppTheme.primaryNavy,
-      subtleFill: const Color(0xFFF0F4FA),
+      subtleFill: Color(0xFFF0F4FA),
     );
   }
 }
