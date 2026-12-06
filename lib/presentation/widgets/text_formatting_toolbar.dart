@@ -60,31 +60,37 @@ class TextFormattingToolbar extends StatelessWidget {
 
           // Font Family Selector (6 Official Arabic Fonts)
           Center(
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: currentFont,
-                isDense: true,
-                style: TextStyle(fontSize: 12, color: colors.primary),
-                items: AppConstants.availableFonts
-                    .map(
-                      (f) => DropdownMenuItem<String>(
-                        value: f,
-                        child: Text(
-                          AppConstants.fontLabels[f] ?? f,
-                          style: TextStyle(fontFamily: f, fontSize: 12),
+            child: SizedBox(
+              width: 200,
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: currentFont,
+                  isDense: true,
+                  isExpanded: true,
+                  style: TextStyle(fontSize: 12, color: colors.primary),
+                  items: AppConstants.availableFonts
+                      .map(
+                        (f) => DropdownMenuItem<String>(
+                          value: f,
+                          child: Text(
+                            AppConstants.fontLabels[f] ?? f,
+                            style: TextStyle(fontFamily: f, fontSize: 12),
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                          ),
                         ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    controller.updateElement(
-                      element.copyWith(
-                        textStyle: s.copyWith(fontFamily: val),
-                      ),
-                    );
-                  }
-                },
+                      )
+                      .toList(),
+                  onChanged: (val) {
+                    if (val != null) {
+                      controller.updateElement(
+                        element.copyWith(
+                          textStyle: s.copyWith(fontFamily: val),
+                        ),
+                      );
+                    }
+                  },
+                ),
               ),
             ),
           ),

@@ -8,6 +8,12 @@ class AppConstants {
   static const String applicationId = 'iq.official.kutub_studio';
   static const String version = '1.1.0';
 
+  // Developer identity & official contact links
+  static const String developerNameAr = 'كنان الصائغ';
+  static const String developerNameEn = 'Kinan Al-Sayegh';
+  static const String developerTelegramUrl = 'https://t.me/kinanmjeed';
+  static const String telegramChannelUrl = 'https://t.me/techtouch7';
+
   // Standard A4 in logical millimeters
   static const double a4WidthMm = 210.0;
   static const double a4HeightMm = 297.0;

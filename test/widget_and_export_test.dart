@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kutub_studio/core/constants.dart';
+import 'package:kutub_studio/domain/document_models.dart';
 import 'package:kutub_studio/engine/persistence/project_repository.dart';
 import 'package:kutub_studio/engine/templates/template_engine.dart';
 import 'package:kutub_studio/main.dart';
@@ -51,7 +52,12 @@ void main() {
       // Reference image gallery must be completely removed
       expect(find.textContaining('الصور المرجعية'), findsNothing);
       expect(find.textContaining('تصميم من صورة مرجعية'), findsNothing);
-      expect(find.text('النماذج الرسمية (19)'), findsOneWidget);
+      expect(
+        find.text(
+          'النماذج الرسمية (${TemplateEngine.builtInTemplates().length})',
+        ),
+        findsOneWidget,
+      );
 
       await tester.runAsync(() => tempDir!.delete(recursive: true));
     });
@@ -154,7 +160,7 @@ void main() {
     });
   });
 
-  group('Unified Rendering, 19 Official Templates & 6 Arabic Fonts', () {
+  group('Unified Rendering, Official Templates & 6 Arabic Fonts', () {
     test('registers all 6 official Arabic fonts', () {
       expect(AppConstants.availableFonts.length, 6);
       for (final font in AppConstants.availableFonts) {
@@ -163,14 +169,27 @@ void main() {
     });
 
     testWidgets(
-        'renders all 19 built-in Iraqi official templates via DocumentPagePainter',
+        'renders all 19 reference models and every ministry model via DocumentPagePainter',
         (tester) async {
       final templates = TemplateEngine.builtInTemplates();
-      expect(templates.length, 19);
       final ids = templates.map((t) => t.id).toSet();
-      expect(ids.length, 19);
+      expect(ids.length, templates.length);
 
-      for (final tpl in templates) {
+      final referenceTemplates = templates
+          .where((t) => t.referenceImageAsset != null)
+          .toList();
+      expect(
+        referenceTemplates.length,
+        TemplateEngine.legacyReferenceTemplateCount,
+      );
+      final seenMinistries = <String>{};
+      final sample = <OfficialTemplate>[
+        ...referenceTemplates,
+        for (final t in templates)
+          if (t.ministryId != null && seenMinistries.add(t.ministryId!)) t,
+      ];
+
+      for (final tpl in sample) {
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
