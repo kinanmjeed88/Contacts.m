@@ -267,7 +267,7 @@ class _EditorScreenState extends State<EditorScreen> {
       if (result == null || result.files.single.path == null) return;
       final path = result.files.single.path!;
       final asset = await widget.repository.importAsset(
-        sourceFilePath: path,
+        path,
         name: result.files.single.name,
         category: 'صور وشعارات',
       );
@@ -596,7 +596,6 @@ class _EditorScreenState extends State<EditorScreen> {
         }
       case SearchResultKind.template:
         final templateId = hit.id;
-        if (templateId == null) return;
         final tpl = _cachedTemplates.where((t) => t.id == templateId).firstOrNull;
         if (tpl != null && mounted) {
           final created = TemplateEngine.instantiateTemplate(tpl);
@@ -776,15 +775,36 @@ class _EditorScreenState extends State<EditorScreen> {
     final multiSelected = _controller.selectedIds.length > 1;
 
     return Shortcuts(
-        shortcuts: buildPrimaryModifierShortcuts(const {
-          LogicalKeyboardKey.keyS: EditorSaveIntent(),
-          LogicalKeyboardKey.keyE: EditorExportIntent(),
-          LogicalKeyboardKey.keyK: EditorGlobalSearchIntent(),
-          LogicalKeyboardKey.keyF: EditorDocumentSearchIntent(),
-          LogicalKeyboardKey.keyM: EditorQuickFillIntent(),
-          LogicalKeyboardKey.keyB: EditorPhraseBankIntent(),
-          LogicalKeyboardKey.f11: EditorToggleFocusIntent(),
-        }),
+        shortcuts: <ShortcutActivator, Intent>{
+          ...buildPrimaryModifierShortcuts(
+            (key, {shift = false}) {
+              if (key == LogicalKeyboardKey.keyS) return const EditorSaveIntent();
+              if (key == LogicalKeyboardKey.keyE) {
+                return const EditorExportIntent();
+              }
+              if (key == LogicalKeyboardKey.keyK) {
+                return const EditorGlobalSearchIntent();
+              }
+              if (key == LogicalKeyboardKey.keyF) {
+                return const EditorDocumentSearchIntent();
+              }
+              if (key == LogicalKeyboardKey.keyM) {
+                return const EditorQuickFillIntent();
+              }
+              return const EditorPhraseBankIntent();
+            },
+            const [
+              LogicalKeyboardKey.keyS,
+              LogicalKeyboardKey.keyE,
+              LogicalKeyboardKey.keyK,
+              LogicalKeyboardKey.keyF,
+              LogicalKeyboardKey.keyM,
+              LogicalKeyboardKey.keyB,
+            ],
+          ),
+          const SingleActivator(LogicalKeyboardKey.f11):
+              const EditorToggleFocusIntent(),
+        },
         child: Actions(
           actions: {
             EditorSaveIntent: CallbackAction<EditorSaveIntent>(

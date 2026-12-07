@@ -285,9 +285,10 @@ class _HomeScreenState extends State<HomeScreen> {
     final isWide = MediaQuery.of(context).size.width >= 820;
 
     return Shortcuts(
-      shortcuts: buildPrimaryModifierShortcuts(const {
-        LogicalKeyboardKey.keyK: EditorGlobalSearchIntent(),
-      }),
+      shortcuts: buildPrimaryModifierShortcuts(
+        (key, {shift = false}) => const EditorGlobalSearchIntent(),
+        const [LogicalKeyboardKey.keyK],
+      ),
       child: Actions(
         actions: {
           EditorGlobalSearchIntent: CallbackAction<EditorGlobalSearchIntent>(

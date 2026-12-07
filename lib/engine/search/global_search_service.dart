@@ -291,9 +291,9 @@ class GlobalSearchIndex {
         }
         if (contentIdx >= 0) {
           score += titleIdx >= 0 ? 8 : 25;
-          firstContentMatchStart ??= contentIdx;
-          firstContentMatchEnd =
-              (firstContentMatchStart ?? contentIdx) + token.length;
+          final matchStart = firstContentMatchStart ?? contentIdx;
+          firstContentMatchStart = matchStart;
+          firstContentMatchEnd = matchStart + token.length;
         }
       }
       if (!allMatched) continue;
