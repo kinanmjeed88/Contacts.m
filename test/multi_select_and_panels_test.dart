@@ -306,6 +306,7 @@ void main() {
         )),
       );
       await tester.tap(find.text('افتح التعبئة'));
+      await pumpFrames(tester, 2); // builds the route & starts async loading
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 80)),
       );
@@ -374,8 +375,9 @@ void main() {
         )),
       );
       await tester.tap(find.text('افتح العبارات'));
+      await pumpFrames(tester, 2); // builds modal route so initState starts IO
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
       await pumpFrames(tester, 3);
 
@@ -531,19 +533,24 @@ void main() {
         (w) => w is CustomPaint && w.painter is DocumentPagePainter,
       );
       expect(painterFinder, findsOneWidget);
-      final paperTopLeft = tester.getTopLeft(painterFinder);
-      final paperSize = tester.getSize(painterFinder);
+      final paperBox = tester.renderObject<RenderBox>(painterFinder);
+      final paperSize = paperBox.size;
       final pxPerMm = paperSize.width / doc.pages.first.widthMm;
+      // Map paper-mm points through the live InteractiveViewer transform.
+      final startGlobal = paperBox.localToGlobal(
+        Offset(35 * pxPerMm, 75 * pxPerMm),
+      );
+      final endGlobal = paperBox.localToGlobal(
+        Offset(175 * pxPerMm, 165 * pxPerMm),
+      );
 
       final gesture = await tester.startGesture(
-        paperTopLeft + Offset(35 * pxPerMm, 75 * pxPerMm),
+        startGlobal,
         kind: PointerDeviceKind.mouse,
         buttons: kPrimaryMouseButton,
       );
       await gesture.moveBy(const Offset(6, 6));
-      await gesture.moveTo(
-        paperTopLeft + Offset(175 * pxPerMm, 165 * pxPerMm),
-      );
+      await gesture.moveTo(endGlobal);
       await pumpFrames(tester, 1);
       expect(
         find.byKey(const ValueKey('marquee-selection-box')),

@@ -1754,8 +1754,27 @@ class DocumentController extends ChangeNotifier {
       }
     }
 
-    final slot = targetField ?? phrase.effectiveTargetField ?? SmartFieldId.body;
-    if (slot == SmartFieldId.body && append) {
+    var slot = targetField ?? phrase.effectiveTargetField ?? SmartFieldId.body;
+    var working = _document;
+    var fellBackToBody = false;
+    if (!_hasSemanticSlot(working, slot)) {
+      final seedKey = _creatableSlotKeys[slot] ??
+          (slot == SmartFieldId.greeting ? 'body' : null);
+      if (seedKey == null) {
+        // Never drop an inserted phrase silently: fall back to the letter body.
+        slot = SmartFieldId.body;
+        fellBackToBody = true;
+      }
+      final key = seedKey ?? 'body';
+      if (!_hasTemplateKey(working, key)) {
+        working = _seedSlotElement(working, key);
+      }
+    }
+    if (fellBackToBody) {
+      final current = (values[SmartFieldId.body] ?? '').trim();
+      values[SmartFieldId.body] =
+          current.isEmpty ? resolved : '$current\n\n$resolved';
+    } else if (slot == SmartFieldId.body && append) {
       final current = (values[slot] ?? '').trim();
       values[slot] =
           current.isEmpty ? resolved : '$current\n\n$resolved';
@@ -1765,7 +1784,104 @@ class DocumentController extends ChangeNotifier {
     } else {
       values[slot] = resolved;
     }
-    applySmartFields(values, manualFields: manual);
+    _commit(
+      SmartFieldBinder.applyToDocument(
+        working,
+        values: values,
+        manualFields: manual,
+      ),
+    );
+  }
+
+  static const _creatableSlotKeys = <SmartFieldId, String>{
+    SmartFieldId.body: 'body',
+    SmartFieldId.cc: 'cc',
+    SmartFieldId.closing: 'closing',
+    SmartFieldId.subject: 'subject',
+    SmartFieldId.addressee: 'addressee',
+  };
+
+  static bool _hasSemanticSlot(OfficialDocument doc, SmartFieldId slot) {
+    final keys = SmartFieldBinder.definitions
+        .where((d) => d.id == slot)
+        .expand((d) => d.templateKeys)
+        .toSet();
+    if (slot == SmartFieldId.greeting) keys.add('body');
+    for (final page in doc.pages) {
+      if (page.flowSourcePageId != null) continue;
+      for (final el in page.elements) {
+        if (el.type == ElementType.text &&
+            el.fieldKey != null &&
+            keys.contains(el.fieldKey)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  static bool _hasTemplateKey(OfficialDocument doc, String key) {
+    for (final page in doc.pages) {
+      if (page.flowSourcePageId != null) continue;
+      if (page.elements.any(
+        (e) => e.type == ElementType.text && e.fieldKey == key,
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Adds an empty (or prefix-seeded) bound element on the active source page
+  /// without committing history; the caller's `_commit` records one undo step.
+  OfficialDocument _seedSlotElement(OfficialDocument doc, String key) {
+    if (doc.pages.isEmpty) return doc;
+    final index = activePageIndex < doc.pages.length &&
+            doc.pages[activePageIndex].flowSourcePageId == null
+        ? activePageIndex
+        : doc.pages.indexWhere((p) => p.flowSourcePageId == null);
+    if (index < 0) return doc;
+    final page = doc.pages[index];
+    final fullW = page.widthMm - page.marginLeftMm - page.marginRightMm;
+    final x = page.marginLeftMm;
+    final (y, w, h, name, seed) = switch (key) {
+      'addressee' => (44.0, fullW, 12.0, 'الجهة المخاطبة', 'إلى / '),
+      'subject' => (58.0, fullW, 10.0, 'الموضوع', 'م / '),
+      'closing' => (
+        page.heightMm - page.marginBottomMm - 56.0,
+        fullW,
+        10.0,
+        'العبارة الختامية',
+        '',
+      ),
+      'cc' => (
+        page.heightMm - page.marginBottomMm - 44.0,
+        78.0,
+        38.0,
+        'نسخة منه إلى',
+        'نسخة منه إلى:',
+      ),
+      _ => (74.0, fullW, 120.0, 'متن الكتاب', ''),
+    };
+    final maxZ = page.elements.fold<int>(
+      0,
+      (m, e) => e.zIndex > m ? e.zIndex : m,
+    );
+    final el = DocElement(
+      id: _uuid.v4(),
+      name: name,
+      type: ElementType.text,
+      x: key == 'cc' ? page.widthMm - page.marginRightMm - w : x,
+      y: y,
+      width: w,
+      height: h,
+      zIndex: maxZ + 1,
+      fieldKey: key,
+      text: seed,
+    );
+    final pages = List<DocPage>.from(doc.pages);
+    pages[index] = page.copyWith(elements: [...page.elements, el]);
+    return doc.copyWith(pages: pages);
   }
 
   // ------------------------------------------------------- Attachments -----
