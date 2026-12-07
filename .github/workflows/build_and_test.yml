@@ -45,20 +45,28 @@ jobs:
       - name: Run Flutter Analyze
         run: |
           flutter analyze --no-pub > analyze.log 2>&1 || {
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < analyze.log
+            # Pack the full analyzer output into ONE multi-line annotation so
+            # GitHub's 10-annotations-per-step cap never hides remaining lints.
+            REPORT=$(tail -c 12000 analyze.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')
+            echo "::error file=analyze.log,line=1::$REPORT"
             exit 1
           }
+
+      - name: Upload Analyze Log Artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analyze-log
+          path: analyze.log
+          if-no-files-found: ignore
 
       - name: Run Flutter Tests
         run: |
           timeout 120 flutter test --timeout 30s --reporter failures-only > test_report.txt 2>&1 || {
-            # GitHub caps ::error:: annotations at 10 per step and truncates
-            # %-escaped UTF-8 quickly, so escape ONLY %, CR and LF into one
-            # compact multi-line annotation containing all failure blocks.
-            REPORT=$(tail -c 12000 test_report.txt | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')
-            echo "::error file=test_report.txt,line=1::$REPORT"
+            # GitHub caps each annotation near 4KB and allows ~10 per step.
+            # Strip stack-trace noise, then split ALL failures (plus summary)
+            # into <=2700-char annotations so nothing is silently truncated.
+            python3 tool/ci_failure_annotations.py test_report.txt
             exit 1
           }
 

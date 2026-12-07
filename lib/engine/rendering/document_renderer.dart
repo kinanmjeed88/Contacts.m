@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../core/constants.dart';
+import '../../core/diagnostics_service.dart';
 import '../../domain/document_models.dart';
 import 'frame_renderer.dart';
 
@@ -36,7 +37,13 @@ class DocumentRenderer {
     _pendingLoads.add(cacheKey);
     loadImage(path, isBundled: isBundled).then((img) {
       _pendingLoads.remove(cacheKey);
-      if (img == null) _failedLoads.add(cacheKey);
+      if (img == null) {
+        _failedLoads.add(cacheKey);
+      }
+    }).catchError((Object error, StackTrace stack) {
+      _pendingLoads.remove(cacheKey);
+      _failedLoads.add(cacheKey);
+      DiagnosticsService.instance.captureError('renderer.image', error, stack);
     });
   }
 
@@ -57,6 +64,10 @@ class DocumentRenderer {
         final file = File(path);
         if (!await file.exists()) {
           _failedLoads.add(cacheKey);
+          DiagnosticsService.instance.warning(
+            'renderer.image',
+            'ملف الصورة غير موجود: $path',
+          );
           return null;
         }
         bytes = await file.readAsBytes();
@@ -67,8 +78,9 @@ class DocumentRenderer {
       _failedLoads.remove(cacheKey);
       cacheRevision.value++;
       return frame.image;
-    } catch (_) {
+    } catch (error, stack) {
       _failedLoads.add(cacheKey);
+      DiagnosticsService.instance.captureError('renderer.image', error, stack);
       return null;
     }
   }
@@ -98,6 +110,11 @@ class DocumentRenderer {
     bool showMargins = false,
     String? editingElementId,
     TableEditState? tableEditState,
+    int pageNumber = 1,
+    int totalPages = 1,
+    bool showPageNumbers = false,
+    PageNumberFormat pageNumberFormat = PageNumberFormat.pageOfTotal,
+    bool editorFocusBody = false,
   }) {
     final pageWidthPx = page.widthMm * pxPerMm;
     final pageHeightPx = page.heightMm * pxPerMm;
@@ -140,6 +157,9 @@ class DocumentRenderer {
         canvas,
         el,
         pxPerMm,
+        dimForFocus: includeEditorGuides &&
+            editorFocusBody &&
+            !_isFocusBodyElement(el),
         skipTableCell:
             includeEditorGuides && tableEditState?.elementId == el.id
                 ? tableEditState
@@ -147,7 +167,19 @@ class DocumentRenderer {
       );
     }
 
-    // 4. Editor-only overlays (Grid & Margins)
+    // 4. Automatic page numbering (official multi-page letters)
+    if (showPageNumbers) {
+      _paintPageNumber(
+        canvas,
+        page,
+        pxPerMm,
+        pageNumber,
+        totalPages,
+        pageNumberFormat,
+      );
+    }
+
+    // 5. Editor-only overlays (Grid & Margins)
     if (includeEditorGuides) {
       if (showGrid && gridSizeMm > 0) {
         final gridPaint = Paint()
@@ -181,11 +213,17 @@ class DocumentRenderer {
     canvas.restore();
   }
 
+  static bool _isFocusBodyElement(DocElement el) =>
+      el.fieldKey == 'body' ||
+      el.fieldKey == 'body_continuation' ||
+      el.metadata['flowable'] == true;
+
   static void _paintElement(
     Canvas canvas,
     DocElement el,
     double pxPerMm, {
     TableEditState? skipTableCell,
+    bool dimForFocus = false,
   }) {
     final rect = Rect.fromLTWH(
       el.x * pxPerMm,
@@ -202,10 +240,14 @@ class DocumentRenderer {
       canvas.translate(-center.dx, -center.dy);
     }
 
-    if (el.opacity < 1.0) {
+    final effectiveOpacity =
+        dimForFocus ? el.opacity * 0.22 : el.opacity;
+    if (effectiveOpacity < 1.0) {
       canvas.saveLayer(
         rect.inflate(16),
-        Paint()..color = Color.fromRGBO(0, 0, 0, el.opacity.clamp(0.0, 1.0)),
+        Paint()
+          ..color =
+              Color.fromRGBO(0, 0, 0, effectiveOpacity.clamp(0.0, 1.0)),
       );
     }
 
@@ -233,25 +275,26 @@ class DocumentRenderer {
         break;
     }
 
-    if (el.opacity < 1.0) {
+    if (effectiveOpacity < 1.0) {
       canvas.restore();
     }
     canvas.restore();
   }
 
-  static void _paintText(
-    Canvas canvas,
+  /// Single source of truth for text layout shared by live preview, export,
+  /// element auto-fit and the pagination (`TextFlowEngine`) line splitter.
+  static TextPainter buildElementTextPainter(
     DocElement el,
-    Rect rect,
-    double pxPerMm,
-  ) {
+    String? text,
+    double pxPerMm, {
+    double? maxWidthMm,
+    int? maxLines,
+  }) {
     final s = el.textStyle;
-    if (s.backgroundColorValue != 0) {
-      canvas.drawRect(rect, Paint()..color = s.backgroundColor);
-    }
-    final textPainter = TextPainter(
+    final widthPx = (maxWidthMm ?? el.width) * pxPerMm;
+    return TextPainter(
       text: TextSpan(
-        text: el.text,
+        text: text ?? el.text,
         style: TextStyle(
           fontFamily: s.fontFamily,
           fontSize: s.fontSizeMm * pxPerMm,
@@ -266,8 +309,21 @@ class DocumentRenderer {
       ),
       textAlign: s.flutterTextAlign,
       textDirection: s.isRtl ? TextDirection.rtl : TextDirection.ltr,
-    );
-    textPainter.layout(minWidth: rect.width, maxWidth: rect.width);
+      maxLines: maxLines,
+    )..layout(minWidth: widthPx, maxWidth: widthPx);
+  }
+
+  static void _paintText(
+    Canvas canvas,
+    DocElement el,
+    Rect rect,
+    double pxPerMm,
+  ) {
+    final s = el.textStyle;
+    if (s.backgroundColorValue != 0) {
+      canvas.drawRect(rect, Paint()..color = s.backgroundColor);
+    }
+    final textPainter = buildElementTextPainter(el, el.visibleText, pxPerMm);
     final maxTextWidth = math.max(textPainter.width, rect.width);
     final centered = (rect.height - textPainter.height) / 2;
     textPainter.paint(
@@ -276,6 +332,43 @@ class DocumentRenderer {
         rect.left + (rect.width - maxTextWidth) / 2,
         rect.top + math.max(0, centered),
       ),
+    );
+  }
+
+  static void _paintPageNumber(
+    Canvas canvas,
+    DocPage page,
+    double pxPerMm,
+    int pageNumber,
+    int totalPages,
+    PageNumberFormat format,
+  ) {
+    final label = format.format(pageNumber, totalPages);
+    final tp = TextPainter(
+      text: TextSpan(
+        text: label,
+        style: TextStyle(
+          fontFamily: 'IBMPlexSansArabic',
+          fontSize: 3.1 * pxPerMm,
+          color: const Color(0xFF5D4037),
+        ),
+      ),
+      textAlign: TextAlign.center,
+      textDirection: TextDirection.rtl,
+    )..layout();
+    final bottomLimitMm =
+        (page.heightMm - page.marginBottomMm).clamp(0.0, page.heightMm - 6.0);
+    final centerYmm = math.max(
+      bottomLimitMm + 2.0 + 3.1,
+      page.heightMm - math.max(4.5, page.marginBottomMm / 2),
+    );
+    final dy = math.min(
+      page.heightMm * pxPerMm - tp.height - 1.5 * pxPerMm,
+      centerYmm * pxPerMm - tp.height / 2,
+    );
+    tp.paint(
+      canvas,
+      Offset((page.widthMm * pxPerMm - tp.width) / 2, dy),
     );
   }
 
@@ -554,6 +647,10 @@ class DocumentRenderer {
   static Future<ui.Image> renderPageToImage(
     DocPage page, {
     int dpi = 200,
+    int pageNumber = 1,
+    int totalPages = 1,
+    bool showPageNumbers = false,
+    PageNumberFormat pageNumberFormat = PageNumberFormat.pageOfTotal,
   }) async {
     await preloadPageImages(page);
     final pxPerMm = AppConstants.mmToPxAtDpi(1.0, dpi);
@@ -571,6 +668,10 @@ class DocumentRenderer {
       page,
       pxPerMm,
       includeEditorGuides: false,
+      pageNumber: pageNumber,
+      totalPages: totalPages,
+      showPageNumbers: showPageNumbers,
+      pageNumberFormat: pageNumberFormat,
     );
 
     final picture = recorder.endRecording();
@@ -613,6 +714,11 @@ class DocumentPagePainter extends CustomPainter {
   final bool showMargins;
   final String? editingElementId;
   final TableEditState? tableEditState;
+  final int pageNumber;
+  final int totalPages;
+  final bool showPageNumbers;
+  final PageNumberFormat pageNumberFormat;
+  final bool editorFocusBody;
 
   const DocumentPagePainter({
     required this.page,
@@ -623,6 +729,11 @@ class DocumentPagePainter extends CustomPainter {
     this.showMargins = false,
     this.editingElementId,
     this.tableEditState,
+    this.pageNumber = 1,
+    this.totalPages = 1,
+    this.showPageNumbers = false,
+    this.pageNumberFormat = PageNumberFormat.pageOfTotal,
+    this.editorFocusBody = false,
     super.repaint,
   });
 
@@ -638,6 +749,11 @@ class DocumentPagePainter extends CustomPainter {
       showMargins: showMargins,
       editingElementId: editingElementId,
       tableEditState: tableEditState,
+      pageNumber: pageNumber,
+      totalPages: totalPages,
+      showPageNumbers: showPageNumbers,
+      pageNumberFormat: pageNumberFormat,
+      editorFocusBody: editorFocusBody,
     );
   }
 
@@ -648,6 +764,11 @@ class DocumentPagePainter extends CustomPainter {
         oldDelegate.showGrid != showGrid ||
         oldDelegate.showMargins != showMargins ||
         oldDelegate.editingElementId != editingElementId ||
-        oldDelegate.tableEditState != tableEditState;
+        oldDelegate.tableEditState != tableEditState ||
+        oldDelegate.pageNumber != pageNumber ||
+        oldDelegate.totalPages != totalPages ||
+        oldDelegate.showPageNumbers != showPageNumbers ||
+        oldDelegate.pageNumberFormat != pageNumberFormat ||
+        oldDelegate.editorFocusBody != editorFocusBody;
   }
 }

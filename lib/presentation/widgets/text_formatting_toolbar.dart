@@ -3,6 +3,7 @@ import '../../core/constants.dart';
 import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/document/document_controller.dart';
+import '../../engine/document/text_flow_engine.dart';
 
 /// Contextual top formatting bar that appears ONLY when a text element
 /// is selected or actively being edited.
@@ -249,6 +250,16 @@ class TextFormattingToolbar extends StatelessWidget {
               element.copyWith(textStyle: s.copyWith(isRtl: !s.isRtl)),
             ),
           ),
+          if (!TextFlowEngine.isManagedFlowElement(element))
+            _toggleIcon(
+              icon: Icons.view_stream_outlined,
+              tooltip: 'تدفق تلقائي إلى صفحة تالية عند تجاوز مربع النص',
+              active: TextFlowEngine.isFlowable(element),
+              onTap: () => controller.setElementFlowable(
+                element.id,
+                !TextFlowEngine.isFlowable(element),
+              ),
+            ),
           const VerticalDivider(indent: 8, endIndent: 8),
 
           // Duplicate & Delete

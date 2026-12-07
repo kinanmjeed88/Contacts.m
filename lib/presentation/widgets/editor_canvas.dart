@@ -8,7 +8,10 @@ import '../../core/constants.dart';
 import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/document/document_controller.dart';
+import '../../engine/document/text_flow_engine.dart';
 import '../../engine/rendering/document_renderer.dart';
+import 'editor_shortcuts.dart';
+import 'package:collection/collection.dart';
 
 /// Which sides of the selection are being dragged.
 enum ResizeEdge { left, top, right, bottom }
@@ -19,14 +22,15 @@ class EditorCanvas extends StatefulWidget {
   const EditorCanvas({super.key, required this.controller});
 
   @override
-  State<EditorCanvas> createState() => _EditorCanvasState();
+  State<EditorCanvas> createState() => EditorCanvasState();
 }
 
-class _EditorCanvasState extends State<EditorCanvas> {
+class EditorCanvasState extends State<EditorCanvas> {
   final TextEditingController _inlineTextController = TextEditingController();
   final FocusNode _inlineFocusNode = FocusNode();
   final TextEditingController _cellTextController = TextEditingController();
   final FocusNode _cellFocusNode = FocusNode();
+  final FocusNode _canvasFocusNode = FocusNode(debugLabel: 'editor-canvas');
 
   /// Single source of truth for viewport pan & zoom. The page itself is always
   /// laid out at [AppConstants.basePxPerMm]; zoom lives purely in this matrix,
@@ -63,8 +67,109 @@ class _EditorCanvasState extends State<EditorCanvas> {
   String? _lastEditingId;
   String? _lastCellKey;
 
+  // Rubber-band (marquee) multi-selection on empty paper in Select mode.
+  int? _marqueePointer;
+  Offset? _marqueeStartLocal;
+  Offset? _marqueeCurrentLocal;
+  bool _marqueeAdditive = false;
+  bool _marqueeActive = false;
+
   static const double _minScale = 0.2;
   static const double _maxScale = 4.0;
+
+  /// Fits the page inside the viewport (used when toggling Focus mode).
+  void fitToPage({bool widthOnly = false, bool retryNextFrame = true}) {
+    if (_viewportSize.isEmpty || _contentSize.isEmpty) {
+      if (retryNextFrame) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            fitToPage(widthOnly: widthOnly, retryNextFrame: false);
+          }
+        });
+      }
+      return;
+    }
+    _fitPage(widthOnly: widthOnly);
+  }
+
+  /// Inserts [text] at the live caret of whichever in-place editor is open.
+  /// Returns `false` when no inline text/cell editor currently has focus so the
+  /// caller can route the insertion to a semantic field instead.
+  bool insertTextAtCaret(String text) {
+    if (text.isEmpty) return false;
+    if (widget.controller.editingElementId != null) {
+      final current = _inlineTextController.value;
+      final selection = current.selection;
+      final full = current.text;
+      final start = selection.isValid ? selection.start : full.length;
+      final end = selection.isValid ? selection.end : full.length;
+      final safeStart = start.clamp(0, full.length);
+      final safeEnd = end.clamp(safeStart, full.length);
+      final next = full.replaceRange(safeStart, safeEnd, text);
+      final caret = safeStart + text.length;
+      _inlineTextController.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: caret),
+      );
+      return true;
+    }
+    if (widget.controller.isEditingTableCell) {
+      final current = _cellTextController.value;
+      final selection = current.selection;
+      final full = current.text;
+      final start = selection.isValid ? selection.start : full.length;
+      final end = selection.isValid ? selection.end : full.length;
+      final safeStart = start.clamp(0, full.length);
+      final safeEnd = end.clamp(safeStart, full.length);
+      final next = full.replaceRange(safeStart, safeEnd, text);
+      final caret = safeStart + text.length;
+      _cellTextController.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: caret),
+      );
+      return true;
+    }
+    return false;
+  }
+
+  /// Restores keyboard focus to the open inline editor after a modal sheet
+  /// (phrase bank / quick fill / search) closes.
+  void restoreEditorFocus() {
+    if (!mounted) return;
+    if (widget.controller.editingElementId != null) {
+      _inlineFocusNode.requestFocus();
+    } else if (widget.controller.isEditingTableCell) {
+      _cellFocusNode.requestFocus();
+    }
+  }
+
+  /// Selects an element and reveals it on screen (used by document search).
+  void revealElement(String elementId, {bool retryNextFrame = true}) {
+    final el = widget.controller.activePage.elements
+        .where((e) => e.id == elementId)
+        .firstOrNull;
+    if (el == null) return;
+    if (_viewportSize.isEmpty) {
+      if (retryNextFrame) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) revealElement(elementId, retryNextFrame: false);
+        });
+      }
+      return;
+    }
+    const pxPerMm = AppConstants.basePxPerMm;
+    final centerScene = Offset(
+      16 + (el.x + el.width / 2) * pxPerMm,
+      16 + (el.y + el.height / 2) * pxPerMm,
+    );
+    final scale = math.max(_lastKnownScale, 0.85).clamp(_minScale, _maxScale);
+    final focal = _viewportSize.center(Offset.zero);
+    _setMatrixAround(
+      scale: scale,
+      viewportFocal: focal,
+      sceneFocal: centerScene,
+    );
+  }
 
   @override
   void initState() {
@@ -95,6 +200,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
     _inlineFocusNode.dispose();
     _cellTextController.dispose();
     _cellFocusNode.dispose();
+    _canvasFocusNode.dispose();
     super.dispose();
   }
 
@@ -113,12 +219,14 @@ class _EditorCanvasState extends State<EditorCanvas> {
   void _syncInlineController(DocElement? editingEl) {
     if (editingEl != null && _lastEditingId != editingEl.id) {
       _lastEditingId = editingEl.id;
-      _inlineTextController.text = editingEl.text;
+      _inlineTextController.text = TextFlowEngine.editableTextOf(editingEl);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _inlineFocusNode.requestFocus();
       });
     } else if (editingEl == null) {
+      final hadEditor = _lastEditingId != null;
       _lastEditingId = null;
+      if (hadEditor) _refocusCanvasNextFrame();
     }
   }
 
@@ -133,7 +241,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
 
   void _syncCellController(DocElement? table, DocumentController ctrl) {
     if (table == null) {
+      final hadCell = _lastCellKey != null;
       _lastCellKey = null;
+      if (hadCell) _refocusCanvasNextFrame();
       return;
     }
     final key = '${table.id}:${ctrl.tableEditingRow}:${ctrl.tableEditingCol}';
@@ -201,6 +311,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
 
   bool _viewerGesturesEnabled(DocumentController ctrl) {
     if (ctrl.canvasTool == CanvasTool.pan) return true;
+    if (_marqueePointer != null) return false;
     // Select mode: whenever an element is selected, touched, or manipulated,
     // single-finger gestures belong exclusively to the element — never the page.
     return ctrl.selectedIds.isEmpty && !_pointerOnElement && !_manipulating;
@@ -233,7 +344,16 @@ class _EditorCanvasState extends State<EditorCanvas> {
     return ((a + b) / 2, (a - b).distance);
   }
 
+  void _refocusCanvasNextFrame() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !isTextInputFocused()) {
+        _canvasFocusNode.requestFocus();
+      }
+    });
+  }
+
   void _handlePointerDown(PointerDownEvent event) {
+    if (!isTextInputFocused()) _canvasFocusNode.requestFocus();
     _activePointers[event.pointer] = event.localPosition;
     if (_activePointers.length >= 2) {
       final (focal, span) = _focalAndSpan(
@@ -248,8 +368,89 @@ class _EditorCanvasState extends State<EditorCanvas> {
       _bodyDragStarted = false;
       _resizePointer = null;
       _resizeElementId = null;
+      _marqueePointer = null;
+      _marqueeActive = false;
       if (_manipulating) setState(() => _manipulating = false);
     }
+  }
+
+  void _onMarqueeDown(
+    PointerDownEvent event,
+    DocumentController ctrl,
+  ) {
+    if (ctrl.canvasTool != CanvasTool.select || _activePointers.length > 1) {
+      return;
+    }
+    // Mouse primary drags on empty paper always marquee-select in Select mode.
+    // Touch drags marquee when a selection already exists (page already locked);
+    // with nothing selected, one-finger touch on empty paper still pans.
+    final isMousePrimary = event.kind == PointerDeviceKind.mouse &&
+        (event.buttons & kPrimaryMouseButton) != 0;
+    final isTouchWithSelection = event.kind != PointerDeviceKind.mouse &&
+        ctrl.selectedIds.isNotEmpty;
+    if (!isMousePrimary && !isTouchWithSelection) return;
+
+    _marqueePointer = event.pointer;
+    _marqueeStartLocal = event.localPosition;
+    _marqueeCurrentLocal = event.localPosition;
+    _marqueeAdditive = isSelectionModifierPressed();
+    _marqueeActive = false;
+    _suppressTapAfterDrag = false;
+    setState(() {});
+  }
+
+  void _onMarqueeMove(
+    PointerMoveEvent event,
+    DocumentController ctrl,
+    double pxPerMm,
+  ) {
+    if (event.pointer != _marqueePointer || _marqueeStartLocal == null) return;
+    _marqueeCurrentLocal = event.localPosition;
+    if (!_marqueeActive) {
+      if ((event.localPosition - _marqueeStartLocal!).distance <= 4.0) {
+        return;
+      }
+      _marqueeActive = true;
+      // Set before pointer-up: the inner GestureDetector's onTapUp can run
+      // ahead of this outer Listener's onPointerUp and would otherwise clear
+      // the freshly marquee-selected elements on mouse release.
+      _suppressTapAfterDrag = true;
+      _beginManipulation();
+    }
+    final rect = _marqueeRectMm(pxPerMm);
+    if (rect != null) {
+      ctrl.selectInRect(rect, additive: _marqueeAdditive);
+    }
+    if (mounted) setState(() {});
+  }
+
+  void _onMarqueeUp(
+    PointerEvent event,
+    DocumentController ctrl,
+    double pxPerMm,
+  ) {
+    if (event.pointer != _marqueePointer) return;
+    final wasActive = _marqueeActive;
+    if (wasActive) {
+      final rect = _marqueeRectMm(pxPerMm);
+      if (rect != null) {
+        ctrl.selectInRect(rect, additive: _marqueeAdditive);
+      }
+      _suppressTapAfterDrag = true;
+    }
+    _marqueePointer = null;
+    _marqueeStartLocal = null;
+    _marqueeCurrentLocal = null;
+    _marqueeActive = false;
+    _endManipulation();
+    if (mounted) setState(() {});
+  }
+
+  Rect? _marqueeRectMm(double pxPerMm) {
+    final a = _marqueeStartLocal;
+    final b = _marqueeCurrentLocal;
+    if (a == null || b == null) return null;
+    return Rect.fromPoints(a / pxPerMm, b / pxPerMm);
   }
 
   void _finishBodyDrag(
@@ -266,6 +467,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
       _suppressTapAfterDrag = true;
       _endManipulation();
       if (snap) _snapSelectedPosition(ctrl);
+      ctrl.reflowText();
     }
   }
 
@@ -281,6 +483,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
     _resizeElementId = null;
     _endManipulation();
     if (snap && id != null) _snapResizedEdges(ctrl, id, edges);
+    if (id != null) ctrl.reflowText();
   }
 
   void _handlePointerMove(PointerMoveEvent event, bool viewerActive) {
@@ -384,7 +587,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (ctrl.showRulers)
+          if (ctrl.showRulers && !ctrl.focusMode)
             Padding(
               padding: const EdgeInsets.only(right: 22),
               child: _HorizontalRuler(
@@ -396,7 +599,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (ctrl.showRulers)
+              if (ctrl.showRulers && !ctrl.focusMode)
                 _VerticalRuler(
                   heightMm: page.heightMm,
                   pxPerMm: pxPerMm,
@@ -418,12 +621,28 @@ class _EditorCanvasState extends State<EditorCanvas> {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // Empty-paper tap target sits *behind* all elements so it
-                    // never fires when touching an element or resize handle.
+                    // Empty-paper tap & marquee target sits *behind* all
+                    // elements so it never fires when touching an element or
+                    // resize handle.
                     Positioned.fill(
-                      child: GestureDetector(
+                      child: Listener(
                         behavior: HitTestBehavior.opaque,
-                        onTapUp: (_) => ctrl.deselectAndCommit(),
+                        onPointerDown: (e) => _onMarqueeDown(e, ctrl),
+                        onPointerMove: (e) =>
+                            _onMarqueeMove(e, ctrl, pxPerMm),
+                        onPointerUp: (e) => _onMarqueeUp(e, ctrl, pxPerMm),
+                        onPointerCancel: (e) =>
+                            _onMarqueeUp(e, ctrl, pxPerMm),
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: (_) {
+                            if (_suppressTapAfterDrag) {
+                              _suppressTapAfterDrag = false;
+                              return;
+                            }
+                            ctrl.deselectAndCommit();
+                          },
+                        ),
                       ),
                     ),
 
@@ -439,6 +658,12 @@ class _EditorCanvasState extends State<EditorCanvas> {
                             gridSizeMm: ctrl.gridSizeMm,
                             showMargins: ctrl.showMargins,
                             editingElementId: ctrl.editingElementId,
+                            pageNumber: ctrl.activePageIndex + 1,
+                            totalPages: ctrl.document.pages.length,
+                            showPageNumbers: ctrl.document.showPageNumbers,
+                            pageNumberFormat: ctrl.document.pageNumberFormat,
+                            editorFocusBody:
+                                ctrl.focusMode && ctrl.focusDimsNonBody,
                             tableEditState: editingTable == null
                                 ? null
                                 : TableEditState(
@@ -450,6 +675,28 @@ class _EditorCanvasState extends State<EditorCanvas> {
                         ),
                       ),
                     ),
+
+                    if (_marqueeActive &&
+                        _marqueeStartLocal != null &&
+                        _marqueeCurrentLocal != null)
+                      Positioned.fromRect(
+                        rect: Rect.fromPoints(
+                          _marqueeStartLocal!,
+                          _marqueeCurrentLocal!,
+                        ),
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            key: const ValueKey('marquee-selection-box'),
+                            decoration: BoxDecoration(
+                              color: colors.primary.withValues(alpha: 0.10),
+                              border: Border.all(
+                                color: colors.primary,
+                                width: (1.3 / screenScale).clamp(0.8, 4.0),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
 
                     for (final el in page.sortedElements)
                       if (el.visible || editingTable?.id == el.id)
@@ -489,8 +736,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
     return LayoutBuilder(
       builder: (context, constraints) {
         _viewportSize = Size(constraints.maxWidth, constraints.maxHeight);
-        final rulerW = ctrl.showRulers ? 22.0 : 0.0;
-        final rulerH = ctrl.showRulers ? 20.0 : 0.0;
+        final showRulers = ctrl.showRulers && !ctrl.focusMode;
+        final rulerW = showRulers ? 22.0 : 0.0;
+        final rulerH = showRulers ? 20.0 : 0.0;
         _contentSize = Size(pageW + 32 + rulerW, pageH + 32 + rulerH);
 
         if (!_didInitialFit && _viewportSize.width > 0) {
@@ -504,21 +752,13 @@ class _EditorCanvasState extends State<EditorCanvas> {
           key: const ValueKey('editor-canvas'),
           color: colors.canvasBackdrop,
           child: Shortcuts(
-            shortcuts: const {
-              SingleActivator(LogicalKeyboardKey.delete):
-                  _DeleteSelectionIntent(),
-              SingleActivator(LogicalKeyboardKey.backspace):
-                  _DeleteSelectionIntent(),
-              SingleActivator(LogicalKeyboardKey.escape): _StopEditingIntent(),
-              SingleActivator(LogicalKeyboardKey.keyV): _SelectToolIntent(),
-              SingleActivator(LogicalKeyboardKey.keyH): _PanToolIntent(),
-            },
+            shortcuts: canvasSelectionShortcuts(),
             child: Actions(
               actions: {
-                _DeleteSelectionIntent:
-                    CallbackAction<_DeleteSelectionIntent>(
+                CanvasDeleteIntent: CallbackAction<CanvasDeleteIntent>(
                   onInvoke: (_) {
-                    if (ctrl.editingElementId != null ||
+                    if (isTextInputFocused() ||
+                        ctrl.editingElementId != null ||
                         ctrl.isEditingTableCell) {
                       return null;
                     }
@@ -526,33 +766,116 @@ class _EditorCanvasState extends State<EditorCanvas> {
                     return null;
                   },
                 ),
-                _StopEditingIntent: CallbackAction<_StopEditingIntent>(
+                CanvasEscapeIntent: CallbackAction<CanvasEscapeIntent>(
                   onInvoke: (_) {
-                    ctrl.deselectAndCommit();
+                    if (ctrl.editingElementId != null ||
+                        ctrl.isEditingTableCell ||
+                        ctrl.selectedIds.isNotEmpty) {
+                      ctrl.deselectAndCommit();
+                    } else if (ctrl.focusMode) {
+                      ctrl.setFocusMode(false);
+                    } else if (ctrl.canvasTool == CanvasTool.pan) {
+                      ctrl.activateSelectTool();
+                    }
                     return null;
                   },
                 ),
-                _SelectToolIntent: CallbackAction<_SelectToolIntent>(
+                CanvasSelectToolIntent: CallbackAction<CanvasSelectToolIntent>(
                   onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
                     ctrl.activateSelectTool();
                     return null;
                   },
                 ),
-                _PanToolIntent: CallbackAction<_PanToolIntent>(
+                CanvasPanToolIntent: CallbackAction<CanvasPanToolIntent>(
                   onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
                     ctrl.activatePanTool();
                     return null;
                   },
                 ),
+                CanvasUndoIntent: CallbackAction<CanvasUndoIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.undo();
+                    return null;
+                  },
+                ),
+                CanvasRedoIntent: CallbackAction<CanvasRedoIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.redo();
+                    return null;
+                  },
+                ),
+                CanvasCopyIntent: CallbackAction<CanvasCopyIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.copySelected(syncSystemClipboard: true);
+                    return null;
+                  },
+                ),
+                CanvasCutIntent: CallbackAction<CanvasCutIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.cutSelected(syncSystemClipboard: true);
+                    return null;
+                  },
+                ),
+                CanvasPasteIntent: CallbackAction<CanvasPasteIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.pasteFromSystemClipboard();
+                    return null;
+                  },
+                ),
+                CanvasDuplicateIntent: CallbackAction<CanvasDuplicateIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.duplicateSelected();
+                    return null;
+                  },
+                ),
+                CanvasSelectAllIntent: CallbackAction<CanvasSelectAllIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.selectAllOnPage();
+                    return null;
+                  },
+                ),
+                CanvasGroupIntent: CallbackAction<CanvasGroupIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.groupSelected();
+                    return null;
+                  },
+                ),
+                CanvasUngroupIntent: CallbackAction<CanvasUngroupIntent>(
+                  onInvoke: (_) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.ungroupSelected();
+                    return null;
+                  },
+                ),
+                CanvasNudgeIntent: CallbackAction<CanvasNudgeIntent>(
+                  onInvoke: (intent) {
+                    if (isTextInputFocused()) return null;
+                    ctrl.nudgeSelected(intent.dxMm, intent.dyMm);
+                    return null;
+                  },
+                ),
               },
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: _handlePointerDown,
+              child: Focus(
+                focusNode: _canvasFocusNode,
+                autofocus: true,
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _handlePointerDown,
                 onPointerMove: (e) => _handlePointerMove(e, viewerActive),
-                onPointerUp: (e) => _handlePointerUp(e.pointer),
-                onPointerCancel: (e) => _handlePointerUp(e.pointer),
-                onPointerSignal: (e) => _handlePointerSignal(e, viewerActive),
-                child: Stack(
+                  onPointerUp: (e) => _handlePointerUp(e.pointer),
+                  onPointerCancel: (e) => _handlePointerUp(e.pointer),
+                  onPointerSignal: (e) => _handlePointerSignal(e, viewerActive),
+                  child: Stack(
                   children: [
                     Positioned.fill(
                       child: GestureDetector(
@@ -589,7 +912,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
                       ),
                     ),
                     if (ctrl.canvasTool == CanvasTool.select &&
-                        ctrl.selectedIds.isNotEmpty)
+                        ctrl.selectedIds.isNotEmpty &&
+                        !ctrl.focusMode)
                       Positioned(
                         left: 8,
                         right: 8,
@@ -633,6 +957,7 @@ class _EditorCanvasState extends State<EditorCanvas> {
                         ),
                       ),
                   ],
+                  ),
                 ),
               ),
             ),
@@ -690,8 +1015,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
               filled: false,
             ),
             onChanged: (value) {
-              ctrl.updateElement(
-                editingEl.copyWith(text: value),
+              ctrl.updateElementTextSlice(
+                editingEl,
+                value,
                 recordHistory: false,
               );
             },
@@ -951,6 +1277,8 @@ class _EditorCanvasState extends State<EditorCanvas> {
                 final cell = _cellAt(el, local.dx, local.dy);
                 ctrl.startEditingTableCell(el.id, cell.$1, cell.$2);
               }
+            } else if (isSelectionModifierPressed() && !el.locked) {
+              ctrl.toggleElementSelection(el.id);
             } else {
               if (!isSelected) ctrl.selectElement(el.id);
             }
@@ -1020,6 +1348,34 @@ class _EditorCanvasState extends State<EditorCanvas> {
                   screenScale,
                   outset: outset,
                 ),
+              if (TextFlowEngine.hasFlowRange(el) &&
+                  !isPanMode &&
+                  editingElHidden(el, ctrl))
+                Positioned(
+                  left: outset + 2 / screenScale,
+                  bottom: outset + 2 / screenScale,
+                  child: IgnorePointer(
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 5 / screenScale,
+                        vertical: 2 / screenScale,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF0F2744).withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(8 / screenScale),
+                      ),
+                      child: Text(
+                        TextFlowEngine.isFlowBodyChunk(el)
+                            ? 'تكملة المتن'
+                            : 'يتابع في الصفحة التالية ↓',
+                        style: TextStyle(
+                          fontSize: 9.5 / screenScale,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1027,6 +1383,9 @@ class _EditorCanvasState extends State<EditorCanvas> {
     );
     return overlay;
   }
+
+  static bool editingElHidden(DocElement el, DocumentController ctrl) =>
+      ctrl.editingElementId != el.id;
 
   void _snapSelectedPosition(DocumentController ctrl) {
     if (!ctrl.snapToGrid) return;
@@ -1403,25 +1762,7 @@ class _RenderBorderOnlyHitBox extends RenderProxyBox {
   }
 }
 
-class _DeleteSelectionIntent extends Intent {
-  const _DeleteSelectionIntent();
-}
 
-class _StopEditingIntent extends Intent {
-  const _StopEditingIntent();
-}
-
-class _SelectToolIntent extends Intent {
-  const _SelectToolIntent();
-}
-
-class _PanToolIntent extends Intent {
-  const _PanToolIntent();
-}
-
-extension _FirstOrNull<T> on Iterable<T> {
-  T? get firstOrNull => isEmpty ? null : first;
-}
 
 class _HorizontalRuler extends StatelessWidget {
   final double widthMm;
