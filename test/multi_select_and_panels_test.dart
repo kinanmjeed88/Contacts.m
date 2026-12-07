@@ -72,7 +72,6 @@ Widget _host(Widget child) => MaterialApp(
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   SharedPreferences.setMockInitialValues(<String, Object>{});
-  TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DocumentController multi-selection, alignment & clipboard', () {
     test('toggle, select-all and marquee respect locked/group/frame rules', () {
@@ -382,7 +381,7 @@ void main() {
 
       await tester.enterText(
         find.byKey(const ValueKey('phrase-search-field')),
-        'تنفيذ الطلب',
+        'بصوره عاجله',
       );
       await pumpFrames(tester, 2);
 
@@ -455,13 +454,21 @@ void main() {
       await tester.pumpWidget(_host(const DiagnosticsSheet()));
       await pumpFrames(tester, 2);
 
-      expect(find.text('فشل تجريبي في التصدير'), findsOneWidget);
-      expect(find.text('تحذير تجريبي للوحة'), findsOneWidget);
+      final errorText = find.textContaining(
+        'فشل تجريبي في التصدير',
+        findRichText: true,
+      );
+      final warningText = find.textContaining(
+        'تحذير تجريبي للوحة',
+        findRichText: true,
+      );
+      expect(errorText, findsOneWidget);
+      expect(warningText, findsOneWidget);
 
       await tester.tap(find.text('التحذيرات (1)'));
       await pumpFrames(tester, 2);
-      expect(find.text('تحذير تجريبي للوحة'), findsOneWidget);
-      expect(find.text('فشل تجريبي في التصدير'), findsNothing);
+      expect(warningText, findsOneWidget);
+      expect(errorText, findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpFrames(tester, 2);

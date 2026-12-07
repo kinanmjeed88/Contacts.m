@@ -14,7 +14,6 @@ import sys
 from pathlib import Path
 
 _NOISE_PREFIXES = (
-    "#",
     "package:",
     "<asynchronous",
     "(elided",
@@ -27,9 +26,18 @@ _NOISE_PREFIXES = (
 
 def compact_lines(raw: str) -> list[str]:
     kept: list[str] = []
+    frames_left = 0
     for line in raw.splitlines():
         stripped = line.strip()
-        if not stripped or stripped.startswith(_NOISE_PREFIXES):
+        if not stripped:
+            continue
+        if "[E]" in line or "EXCEPTION CAUGHT" in line or "thrown running" in line:
+            frames_left = 5
+        if stripped.startswith("#"):
+            if frames_left <= 0:
+                continue
+            frames_left -= 1
+        elif stripped.startswith(_NOISE_PREFIXES):
             continue
         kept.append(line)
     return kept

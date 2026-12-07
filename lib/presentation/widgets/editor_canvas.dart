@@ -411,6 +411,10 @@ class EditorCanvasState extends State<EditorCanvas> {
         return;
       }
       _marqueeActive = true;
+      // Set before pointer-up: the inner GestureDetector's onTapUp can run
+      // ahead of this outer Listener's onPointerUp and would otherwise clear
+      // the freshly marquee-selected elements on mouse release.
+      _suppressTapAfterDrag = true;
       _beginManipulation();
     }
     final rect = _marqueeRectMm(pxPerMm);
