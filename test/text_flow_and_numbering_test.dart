@@ -16,7 +16,7 @@ OfficialDocument _buildLetter(String bodyText, {bool autoTextFlow = true}) {
     showPageNumbers: true,
     pageNumberFormat: PageNumberFormat.pageOfTotalArabic,
     pages: [
-      DocPage(
+      const DocPage(
         id: 'p1',
         name: 'صفحة 1',
         marginTopMm: 15,

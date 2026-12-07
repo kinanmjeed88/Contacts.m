@@ -173,7 +173,7 @@ class _PhraseBankSheetState extends State<PhraseBankSheet> {
     await _persistCustom();
   }
 
-  Future<PhraseItem?> _openEditorDialog({PhraseItem? initial}) {
+  Future<PhraseItem?> _openEditorDialog({required PhraseItem initial}) {
     return showDialog<PhraseItem>(
       context: context,
       builder: (_) => _PhraseEditDialog(initial: initial),

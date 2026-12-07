@@ -51,6 +51,14 @@ jobs:
             exit 1
           }
 
+      - name: Upload Analyze Log Artifact
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: analyze-log
+          path: analyze.log
+          if-no-files-found: ignore
+
       - name: Run Flutter Tests
         run: |
           timeout 120 flutter test --timeout 30s --reporter failures-only > test_report.txt 2>&1 || {

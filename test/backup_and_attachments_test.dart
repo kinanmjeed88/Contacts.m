@@ -79,7 +79,7 @@ void main() {
         overrideDownloadsDir: dl,
       );
       expect(exported, isNotNull);
-      final exportedFile = File(exported!.filePath);
+      final exportedFile = File(exported!.filePath!);
       expect(await exportedFile.readAsBytes(), pdfBytes);
 
       await service.deleteAttachment(imported.first);

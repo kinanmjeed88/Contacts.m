@@ -7,6 +7,7 @@ class DocumentPreviewWidget extends StatelessWidget {
   final DocPage page;
   final double? maxWidth;
   final bool showPageNumbers;
+  final int pageNumber;
   final int totalPages;
   final PageNumberFormat pageNumberFormat;
 
@@ -15,6 +16,7 @@ class DocumentPreviewWidget extends StatelessWidget {
     required this.page,
     this.maxWidth,
     this.showPageNumbers = false,
+    this.pageNumber = 1,
     this.totalPages = 1,
     this.pageNumberFormat = PageNumberFormat.pageOfTotal,
   });
@@ -58,7 +60,7 @@ class DocumentPreviewWidget extends StatelessWidget {
                 pxPerMm: pxPerMm,
                 includeEditorGuides: false,
                 showPageNumbers: showPageNumbers,
-                pageNumber: page.pageNumber,
+                pageNumber: pageNumber,
                 totalPages: totalPages,
                 pageNumberFormat: pageNumberFormat,
                 repaint: DocumentRenderer.cacheRevision,

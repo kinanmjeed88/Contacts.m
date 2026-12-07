@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart' hide DiagnosticLevel;
 import 'package:flutter/services.dart' hide DiagnosticLevel;

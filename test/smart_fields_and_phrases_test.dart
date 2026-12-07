@@ -143,18 +143,24 @@ void main() {
   group('PhraseBank', () {
     test('ships categorized official phrases with semantic target fields', () {
       expect(PhraseBank.builtIn.length, greaterThanOrEqualTo(30));
-      final greetings = PhraseBank.filter(category: PhraseCategory.greetings);
+      final greetings = PhraseBank.filter(
+        customPhrases: const [],
+        category: PhraseCategory.greetings,
+      );
       expect(greetings, isNotEmpty);
       expect(
         greetings.every((p) => p.effectiveTargetField == SmartFieldId.greeting),
         isTrue,
       );
-      final closings = PhraseBank.filter(category: PhraseCategory.closings);
+      final closings = PhraseBank.filter(
+        customPhrases: const [],
+        category: PhraseCategory.closings,
+      );
       expect(closings.first.effectiveTargetField, SmartFieldId.closing);
     });
 
     test('searches without diacritics and filters favorites and custom items', () {
-      final custom = PhraseItem(
+      const custom = PhraseItem(
         id: 'c1',
         category: PhraseCategory.custom,
         title: 'تعميم عَاجِل',
@@ -234,7 +240,7 @@ void main() {
         ],
       );
       final tpl = TemplateEngine.builtInTemplates().take(5).toList();
-      final phrase = PhraseItem(
+      const phrase = PhraseItem(
         id: 'ph1',
         category: PhraseCategory.requests,
         title: 'طلب تَزْوِيد',
