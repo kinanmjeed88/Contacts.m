@@ -63,11 +63,30 @@ jobs:
       - name: Run Flutter Tests
         run: |
           timeout 120 flutter test --timeout 30s --reporter failures-only > test_report.txt 2>&1 || {
-            # GitHub caps ::error:: annotations at 10 per step and truncates
-            # %-escaped UTF-8 quickly, so escape ONLY %, CR and LF into one
-            # compact multi-line annotation containing all failure blocks.
-            REPORT=$(tail -c 12000 test_report.txt | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')
-            echo "::error file=test_report.txt,line=1::$REPORT"
+            # GitHub caps each annotation near 4KB and allows ~10 per step.
+            # Strip stack-trace noise, then split ALL failures (plus summary)
+            # into <=2700-char annotations so nothing is silently truncated.
+            python3 - <<'EOF'
+import re
+raw = open('test_report.txt', encoding='utf-8', errors='replace').read()
+kept = []
+for line in raw.splitlines():
+    t = line.strip()
+    if not t:
+        continue
+    if t.startswith(('#', 'package:', '<asynchronous', '(elided')):
+        continue
+    if t.startswith(('When the exception', 'This was caught', '══', 'The test description was:')):
+        continue
+    kept.append(line)
+text = '\n'.join(kept)[-24000:]
+for i in range(0, len(text), 2700):
+    if i // 2700 >= 9:
+        break
+    chunk = text[i:i + 2700]
+    esc = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+    print(f"::error file=test_report.txt,line={i // 2700 + 1}::{esc}")
+EOF
             exit 1
           }
 

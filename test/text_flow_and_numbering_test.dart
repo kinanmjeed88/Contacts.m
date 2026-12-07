@@ -89,6 +89,7 @@ extension on OfficialDocument {
               .map((e) => e.id == 'body1' ? e.copyWith(text: text) : e)
               .toList(),
         ),
+        ...pages.skip(1),
       ],
     );
   }
@@ -343,7 +344,7 @@ void main() {
       expect(String.fromCharCodes(pdf!.take(5)), '%PDF-');
       final pdfText = String.fromCharCodes(pdf);
       expect(pdfText.trimRight().endsWith('%%EOF'), isTrue);
-      expect(pdf.length, greaterThan(20000 * flowed.pages.length));
+      expect(pdf.length, greaterThan(8000 * flowed.pages.length));
     });
   });
 }

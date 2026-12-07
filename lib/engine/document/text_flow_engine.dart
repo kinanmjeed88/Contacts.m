@@ -55,6 +55,9 @@ class TextFlowEngine {
   static const String roleKey = 'flowRole';
   static const String startKey = 'flowCharStart';
   static const String endKey = 'flowCharEnd';
+  static const String origIdKey = 'flowOrigId';
+  static const String origYKey = 'flowOrigY';
+  static const String origGroupIdKey = 'flowOrigGroupId';
   static const String continuationFieldKey = 'body_continuation';
 
   static const Set<String> _chromeFieldKeys = {
@@ -272,23 +275,7 @@ class TextFlowEngine {
       final oldChain = existingContinuations[page.id] ?? const <DocPage>[];
       final flowEl = _findOverflowingBody(page);
       if (flowEl == null) {
-        nextPages.add(_stripSourceFlowMarkers(page));
-        // Preserve any user-added elements that lived on collapsed pages.
-        for (final oldCont in oldChain) {
-          final extras = oldCont.elements
-              .where((e) => !isManagedFlowElement(e))
-              .toList();
-          if (extras.isNotEmpty) {
-            nextPages.add(
-              oldCont.copyWith(
-                elements: extras,
-                clearFlowSource: true,
-                flowSequence: 0,
-                name: 'صفحة ${nextPages.length + 1}',
-              ),
-            );
-          }
-        }
+        _collapseSourceChain(page, oldChain, nextPages);
         continue;
       }
 
@@ -313,6 +300,68 @@ class TextFlowEngine {
     return doc.copyWith(pages: nextPages);
   }
 
+  /// Collapses a flow chain back into its source page: restores any relocated
+  /// tail elements (keeping edits made to the last page's copies), strips range
+  /// markers from the source body, and retains only continuation pages that
+  /// hold user-added (non-managed) elements.
+  static void _collapseSourceChain(
+    DocPage page,
+    List<DocPage> oldChain,
+    List<DocPage> out,
+  ) {
+    final stripped = _stripSourceFlowMarkers(page);
+    final existingIds = stripped.elements.map((e) => e.id).toSet();
+    final restoredTail = <DocElement>[];
+    for (final cont in oldChain) {
+      for (final el in cont.elements) {
+        if (!isManagedFlowElement(el) || el.metadata[roleKey] != 'tail') {
+          continue;
+        }
+        final restored = _restoreTailElement(el);
+        if (existingIds.add(restored.id)) {
+          restoredTail.add(restored);
+        }
+      }
+    }
+    out.add(
+      restoredTail.isEmpty
+          ? stripped
+          : stripped.copyWith(
+              elements: [...stripped.elements, ...restoredTail],
+            ),
+    );
+
+    // Preserve any user-added elements that lived on collapsed pages.
+    for (final oldCont in oldChain) {
+      final extras = oldCont.elements
+          .where((e) => !isManagedFlowElement(e))
+          .toList();
+      if (extras.isNotEmpty) {
+        out.add(
+          oldCont.copyWith(
+            elements: extras,
+            clearFlowSource: true,
+            flowSequence: 0,
+            name: 'صفحة ${out.length + 1}',
+          ),
+        );
+      }
+    }
+  }
+
+  static DocElement _restoreTailElement(DocElement el) {
+    final origId = el.metadata[origIdKey] as String?;
+    final origY = (el.metadata[origYKey] as num?)?.toDouble();
+    final origGroup = el.metadata[origGroupIdKey] as String?;
+    return el.copyWith(
+      id: origId ?? el.id,
+      y: origY ?? el.y,
+      groupId: origGroup,
+      clearGroupId: origGroup == null,
+      metadata: _withoutFlowKeys(el.metadata),
+    );
+  }
+
   static OfficialDocument _detachAllFlows(OfficialDocument doc) {
     final hasFlow = doc.pages.any(
       (p) =>
@@ -322,13 +371,31 @@ class TextFlowEngine {
           ),
     );
     if (!hasFlow) return doc;
+    final bySource = <String, List<DocPage>>{};
+    for (final p in doc.pages) {
+      final src = p.flowSourcePageId;
+      if (src != null) bySource.putIfAbsent(src, () => []).add(p);
+    }
+    final sourceIds = doc.pages
+        .where((p) => p.flowSourcePageId == null)
+        .map((p) => p.id)
+        .toSet();
     final pages = <DocPage>[];
-    for (var i = 0; i < doc.pages.length; i++) {
-      final p = doc.pages[i];
-      if (p.flowSourcePageId != null) {
-        pages.add(_promoteToNormalPage(p, i + 1));
-      } else {
-        pages.add(_stripSourceFlowMarkers(p));
+    for (final p in doc.pages) {
+      if (p.flowSourcePageId == null) {
+        _collapseSourceChain(
+          p,
+          bySource[p.id] ?? const <DocPage>[],
+          pages,
+        );
+      } else if (!sourceIds.contains(p.flowSourcePageId)) {
+        pages.add(_promoteToNormalPage(p, pages.length + 1));
+      }
+    }
+    for (var i = 0; i < pages.length; i++) {
+      final expected = 'صفحة ${i + 1}';
+      if (pages[i].name.startsWith('صفحة ') && pages[i].name != expected) {
+        pages[i] = pages[i].copyWith(name: expected);
       }
     }
     return doc.copyWith(pages: pages);
@@ -369,7 +436,10 @@ class TextFlowEngine {
       ..remove(sourceElementKey)
       ..remove(roleKey)
       ..remove(startKey)
-      ..remove(endKey);
+      ..remove(endKey)
+      ..remove(origIdKey)
+      ..remove(origYKey)
+      ..remove(origGroupIdKey);
     return copy;
   }
 
@@ -420,6 +490,19 @@ class TextFlowEngine {
         tail.add(el);
       }
     }
+    if (tail.isEmpty && oldChain.isNotEmpty) {
+      // While flowed, the canonical tail lives on the last continuation page.
+      // Recover it (with any user edits) so re-pagination stays idempotent.
+      for (final cont in oldChain) {
+        for (final el in cont.elements) {
+          if (isManagedFlowElement(el) && el.metadata[roleKey] == 'tail') {
+            final restored = _restoreTailElement(el);
+            if (!tail.any((t) => t.id == restored.id)) tail.add(restored);
+          }
+        }
+      }
+    }
+    final tailIds = tail.map((e) => e.id).toSet();
 
     double headerBottom = page.marginTopMm;
     double footerTop = page.heightMm - page.marginBottomMm;
@@ -511,7 +594,10 @@ class TextFlowEngine {
         endKey: firstFit.end,
       },
     );
+    // While overflow continues onto later pages, the closing/signature tail is
+    // painted only beneath the final body chunk, never duplicated on page 1.
     final sourceElements = page.elements
+        .where((e) => !tailIds.contains(e.id))
         .map((e) => e.id == flowElement.id ? updatedFlow : e)
         .toList();
 
@@ -592,6 +678,9 @@ class TextFlowEngine {
                 managedKey: true,
                 roleKey: 'tail',
                 sourceElementKey: flowElement.id,
+                origIdKey: t.id,
+                origYKey: t.y,
+                if (t.groupId != null) origGroupIdKey: t.groupId,
               },
             ),
           );
@@ -616,16 +705,9 @@ class TextFlowEngine {
       elements.addAll(userExtras);
 
       result.add(
-        DocPage(
+        page.copyWith(
           id: oldPage.id,
           name: 'صفحة ${result.length + 1}',
-          widthMm: page.widthMm,
-          heightMm: page.heightMm,
-          backgroundColorValue: page.backgroundColorValue,
-          marginTopMm: page.marginTopMm,
-          marginBottomMm: page.marginBottomMm,
-          marginLeftMm: page.marginLeftMm,
-          marginRightMm: page.marginRightMm,
           elements: elements,
           flowSourcePageId: page.id,
           flowSequence: seq,

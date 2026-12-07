@@ -1258,148 +1258,156 @@ class _EditorScreenState extends State<EditorScreen> {
       _controller.document.metadata['ministryId'] as String?,
     );
     final dirName = _controller.document.metadata['directorateName'] as String?;
+    // Core insertion chips stay first (leading edge in RTL) so they remain
+    // visible without scrolling; SingleChildScrollView keeps every chip in the
+    // widget tree regardless of viewport width.
     return Container(
       height: 44,
       color: colors.toolbar,
       padding: const EdgeInsets.symmetric(horizontal: 10),
-      child: ListView(
+      child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        children: [
-          if (docSpec != null)
+        child: Row(
+          children: [
             _toolChip(
-              icon: Icons.account_tree_outlined,
-              label: dirName ?? 'الجهة / الدائرة التابعة',
-              selected: dirName != null && dirName != docSpec.nameAr,
-              onTap: _showDirectorateSwitcher,
+              icon: Icons.text_fields,
+              label: 'إضافة نص',
+              onTap: () => _controller.addTextElement(),
             ),
-          _toolChip(
-            key: const ValueKey('quick-smart-fields'),
-            icon: Icons.bolt_outlined,
-            label: 'تعبئة ذكية',
-            onTap: () => unawaited(_openSmartFields()),
-          ),
-          _toolChip(
-            key: const ValueKey('quick-phrase-bank'),
-            icon: Icons.format_quote_outlined,
-            label: 'بنك العبارات',
-            onTap: () => unawaited(_openPhraseBank()),
-          ),
-          _toolChip(
-            key: const ValueKey('quick-attachments'),
-            icon: Icons.attach_file,
-            label: _controller.document.attachments.isEmpty
-                ? 'المرفقات'
-                : 'المرفقات (${_controller.document.attachments.length})',
-            selected: _controller.document.attachments.isNotEmpty,
-            onTap: () => unawaited(_openAttachments()),
-          ),
-          _toolChip(
-            key: const ValueKey('quick-global-search'),
-            icon: Icons.search,
-            label: 'بحث',
-            onTap: () => unawaited(_openGlobalSearch()),
-          ),
-          const VerticalDivider(indent: 8, endIndent: 8),
-          _toolChip(
-            key: const ValueKey('quick-auto-flow'),
-            icon: Icons.view_stream_outlined,
-            label: 'تدفق المتن',
-            selected: _controller.document.autoTextFlow,
-            onTap: () {
-              _controller.setAutoTextFlow(!_controller.document.autoTextFlow);
-              setState(() {
-                _statusText = _controller.document.autoTextFlow
-                    ? 'التدفق التلقائي للمتن مفعّل: يتمدد المتن لصفحات جديدة عند الحاجة'
-                    : 'تم إيقاف التدفق التلقائي للمتن';
-              });
-            },
-          ),
-          _toolChip(
-            key: const ValueKey('quick-page-numbers'),
-            icon: Icons.pin_outlined,
-            label: 'ترقيم الصفحات',
-            selected: _controller.document.showPageNumbers,
-            onTap: () => _controller
-                .setShowPageNumbers(!_controller.document.showPageNumbers),
-          ),
-          if (_controller.document.showPageNumbers)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
-              child: PopupMenuButton<PageNumberFormat>(
-                key: const ValueKey('page-number-format-menu'),
-                tooltip: 'نمط ترقيم الصفحات',
-                initialValue: _controller.document.pageNumberFormat,
-                onSelected: _controller.setPageNumberFormat,
-                itemBuilder: (_) => PageNumberFormat.values
-                    .map(
-                      (f) => PopupMenuItem(
-                        value: f,
-                        child: Text(f.labelAr, style: const TextStyle(fontSize: 12.5)),
-                      ),
-                    )
-                    .toList(),
-                child: Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: const Icon(Icons.arrow_drop_down, size: 16),
-                  label: Text(
-                    _controller.document.pageNumberFormat.labelAr,
-                    style: const TextStyle(fontSize: 11.5),
+            _toolChip(
+              icon: Icons.horizontal_rule,
+              label: 'خط فاصل',
+              onTap: () => _controller.addLineElement(),
+            ),
+            _toolChip(
+              icon: Icons.image_outlined,
+              label: 'شعار / ختم / صورة',
+              onTap: _showImageSourceSheet,
+            ),
+            _toolChip(
+              icon: Icons.filter_none,
+              label: 'إطار / شكل',
+              onTap: () => FramePickerDialog.show(context, _controller),
+            ),
+            _toolChip(
+              icon: Icons.table_chart_outlined,
+              label: 'جدول',
+              onTap: _addTable,
+            ),
+            const VerticalDivider(indent: 8, endIndent: 8),
+            if (docSpec != null)
+              _toolChip(
+                icon: Icons.account_tree_outlined,
+                label: dirName ?? 'الجهة / الدائرة التابعة',
+                selected: dirName != null && dirName != docSpec.nameAr,
+                onTap: _showDirectorateSwitcher,
+              ),
+            _toolChip(
+              key: const ValueKey('quick-smart-fields'),
+              icon: Icons.bolt_outlined,
+              label: 'تعبئة ذكية',
+              onTap: () => unawaited(_openSmartFields()),
+            ),
+            _toolChip(
+              key: const ValueKey('quick-phrase-bank'),
+              icon: Icons.format_quote_outlined,
+              label: 'بنك العبارات',
+              onTap: () => unawaited(_openPhraseBank()),
+            ),
+            _toolChip(
+              key: const ValueKey('quick-attachments'),
+              icon: Icons.attach_file,
+              label: _controller.document.attachments.isEmpty
+                  ? 'المرفقات'
+                  : 'المرفقات (${_controller.document.attachments.length})',
+              selected: _controller.document.attachments.isNotEmpty,
+              onTap: () => unawaited(_openAttachments()),
+            ),
+            _toolChip(
+              key: const ValueKey('quick-global-search'),
+              icon: Icons.search,
+              label: 'بحث',
+              onTap: () => unawaited(_openGlobalSearch()),
+            ),
+            _toolChip(
+              key: const ValueKey('quick-auto-flow'),
+              icon: Icons.view_stream_outlined,
+              label: 'تدفق المتن',
+              selected: _controller.document.autoTextFlow,
+              onTap: () {
+                _controller.setAutoTextFlow(!_controller.document.autoTextFlow);
+                setState(() {
+                  _statusText = _controller.document.autoTextFlow
+                      ? 'التدفق التلقائي للمتن مفعّل: يتمدد المتن لصفحات جديدة عند الحاجة'
+                      : 'تم إيقاف التدفق التلقائي للمتن';
+                });
+              },
+            ),
+            _toolChip(
+              key: const ValueKey('quick-page-numbers'),
+              icon: Icons.pin_outlined,
+              label: 'ترقيم الصفحات',
+              selected: _controller.document.showPageNumbers,
+              onTap: () => _controller.setShowPageNumbers(
+                !_controller.document.showPageNumbers,
+              ),
+            ),
+            if (_controller.document.showPageNumbers)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+                child: PopupMenuButton<PageNumberFormat>(
+                  key: const ValueKey('page-number-format-menu'),
+                  tooltip: 'نمط ترقيم الصفحات',
+                  initialValue: _controller.document.pageNumberFormat,
+                  onSelected: _controller.setPageNumberFormat,
+                  itemBuilder: (_) => PageNumberFormat.values
+                      .map(
+                        (f) => PopupMenuItem(
+                          value: f,
+                          child: Text(
+                            f.labelAr,
+                            style: const TextStyle(fontSize: 12.5),
+                          ),
+                        ),
+                      )
+                      .toList(),
+                  child: Chip(
+                    visualDensity: VisualDensity.compact,
+                    avatar: const Icon(Icons.arrow_drop_down, size: 16),
+                    label: Text(
+                      _controller.document.pageNumberFormat.labelAr,
+                      style: const TextStyle(fontSize: 11.5),
+                    ),
                   ),
                 ),
               ),
+            const VerticalDivider(indent: 8, endIndent: 8),
+            _toolChip(
+              icon: Icons.content_copy,
+              label: 'نسخ',
+              onTap: _controller.selectedIds.isEmpty
+                  ? null
+                  : _controller.copySelected,
             ),
-          const VerticalDivider(indent: 8, endIndent: 8),
-          _toolChip(
-            icon: Icons.text_fields,
-            label: 'إضافة نص',
-            onTap: () => _controller.addTextElement(),
-          ),
-          _toolChip(
-            icon: Icons.image_outlined,
-            label: 'شعار / ختم / صورة',
-            onTap: _showImageSourceSheet,
-          ),
-          _toolChip(
-            icon: Icons.horizontal_rule,
-            label: 'خط فاصل',
-            onTap: () => _controller.addLineElement(),
-          ),
-          _toolChip(
-            icon: Icons.filter_none,
-            label: 'إطار / شكل',
-            onTap: () => FramePickerDialog.show(context, _controller),
-          ),
-          _toolChip(
-            icon: Icons.table_chart_outlined,
-            label: 'جدول',
-            onTap: _addTable,
-          ),
-          const VerticalDivider(indent: 8, endIndent: 8),
-          _toolChip(
-            icon: Icons.content_copy,
-            label: 'نسخ',
-            onTap: _controller.selectedIds.isEmpty
-                ? null
-                : _controller.copySelected,
-          ),
-          _toolChip(
-            icon: Icons.content_paste,
-            label: 'لصق',
-            onTap: () => unawaited(_controller.pasteFromSystemClipboard()),
-          ),
-          _toolChip(
-            icon: Icons.grid_on,
-            label: 'الشبكة',
-            selected: _controller.showGrid,
-            onTap: _controller.toggleGrid,
-          ),
-          _toolChip(
-            icon: Icons.straighten,
-            label: 'المساطر',
-            selected: _controller.showRulers,
-            onTap: _controller.toggleRulers,
-          ),
-        ],
+            _toolChip(
+              icon: Icons.content_paste,
+              label: 'لصق',
+              onTap: () => unawaited(_controller.pasteFromSystemClipboard()),
+            ),
+            _toolChip(
+              icon: Icons.grid_on,
+              label: 'الشبكة',
+              selected: _controller.showGrid,
+              onTap: _controller.toggleGrid,
+            ),
+            _toolChip(
+              icon: Icons.straighten,
+              label: 'المساطر',
+              selected: _controller.showRulers,
+              onTap: _controller.toggleRulers,
+            ),
+          ],
+        ),
       ),
     );
   }
