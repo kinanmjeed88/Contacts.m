@@ -21,7 +21,7 @@ OfficialDocument _buildLetter(String bodyText, {bool autoTextFlow = true}) {
         name: 'صفحة 1',
         marginTopMm: 15,
         marginBottomMm: 15,
-        elements: const [
+        elements: [
           DocElement(
             id: 'hdr',
             name: 'الترويسة',
@@ -99,7 +99,7 @@ String _collapseWs(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  final paragraph =
+  const paragraph =
       'نود إعلامكم بأن الملاك التدريسي في المدارس الابتدائية والثانوية '
       'قد أكمل جميع متطلبات التدقيق الإداري والمالي للعام الدراسي الحالي '
       'ويرجى تزويدنا بالكشوفات التفصيلية خلال مدة أقصاها خمسة عشر يوماً. ';

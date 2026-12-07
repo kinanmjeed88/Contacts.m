@@ -45,9 +45,10 @@ jobs:
       - name: Run Flutter Analyze
         run: |
           flutter analyze --no-pub > analyze.log 2>&1 || {
-            while IFS= read -r line; do
-              echo "::error::$line"
-            done < analyze.log
+            # Pack the full analyzer output into ONE multi-line annotation so
+            # GitHub's 10-annotations-per-step cap never hides remaining lints.
+            REPORT=$(tail -c 12000 analyze.log | python3 -c 'import sys; s=sys.stdin.read(); print(s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))')
+            echo "::error file=analyze.log,line=1::$REPORT"
             exit 1
           }
 
