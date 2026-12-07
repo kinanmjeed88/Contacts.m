@@ -66,27 +66,27 @@ jobs:
             # GitHub caps each annotation near 4KB and allows ~10 per step.
             # Strip stack-trace noise, then split ALL failures (plus summary)
             # into <=2700-char annotations so nothing is silently truncated.
-            python3 - <<'EOF'
+            python3 -c '
 import re
-raw = open('test_report.txt', encoding='utf-8', errors='replace').read()
+raw = open("test_report.txt", encoding="utf-8", errors="replace").read()
 kept = []
 for line in raw.splitlines():
     t = line.strip()
     if not t:
         continue
-    if t.startswith(('#', 'package:', '<asynchronous', '(elided')):
+    if t.startswith(("#", "package:", "<asynchronous", "(elided")):
         continue
-    if t.startswith(('When the exception', 'This was caught', '══', 'The test description was:')):
+    if t.startswith(("When the exception", "This was caught", "══", "The test description was:")):
         continue
     kept.append(line)
-text = '\n'.join(kept)[-24000:]
+text = "\n".join(kept)[-24000:]
 for i in range(0, len(text), 2700):
     if i // 2700 >= 9:
         break
     chunk = text[i:i + 2700]
-    esc = chunk.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+    esc = chunk.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
     print(f"::error file=test_report.txt,line={i // 2700 + 1}::{esc}")
-EOF
+'
             exit 1
           }
 
