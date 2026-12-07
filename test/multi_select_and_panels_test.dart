@@ -376,10 +376,21 @@ void main() {
       );
       await tester.tap(find.text('افتح العبارات'));
       await pumpFrames(tester, 2); // builds modal route so initState starts IO
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      final insertKey = const ValueKey('insert-phrase-custom-1');
+      var customLoaded = false;
+      for (var attempt = 0; attempt < 10 && !customLoaded; attempt++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 60)),
+        );
+        await pumpFrames(tester, 2);
+        customLoaded = find.byKey(insertKey).evaluate().isNotEmpty;
+      }
+      expect(
+        customLoaded,
+        isTrue,
+        reason: 'Custom phrases did not load. Diagnostics: '
+            '${DiagnosticsService.instance.entries.map((e) => '${e.source}: ${e.message}').join(' | ')}',
       );
-      await pumpFrames(tester, 3);
 
       await tester.enterText(
         find.byKey(const ValueKey('phrase-search-field')),
@@ -387,7 +398,7 @@ void main() {
       );
       await pumpFrames(tester, 2);
 
-      final insertBtn = find.byKey(const ValueKey('insert-phrase-custom-1'));
+      final insertBtn = find.byKey(insertKey);
       await tester.ensureVisible(insertBtn);
       await pumpFrames(tester, 1);
       await tester.tap(insertBtn);
