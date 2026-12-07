@@ -376,7 +376,7 @@ void main() {
       );
       await tester.tap(find.text('افتح العبارات'));
       await pumpFrames(tester, 2); // builds modal route so initState starts IO
-      final insertKey = const ValueKey('insert-phrase-custom-1');
+      const insertKey = ValueKey('insert-phrase-custom-1');
       var customLoaded = false;
       for (var attempt = 0; attempt < 10 && !customLoaded; attempt++) {
         await tester.runAsync(
