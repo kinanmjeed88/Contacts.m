@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/material.dart' hide DiagnosticLevel;
+import 'package:flutter/services.dart' hide DiagnosticLevel;
 
 import '../../core/constants.dart';
 import '../../core/diagnostics_service.dart';

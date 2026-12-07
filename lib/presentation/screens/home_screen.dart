@@ -273,7 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (result == null || result.files.single.path == null) return;
     await widget.repository.importAsset(
-      sourceFilePath: result.files.single.path!,
+      result.files.single.path!,
       name: result.files.single.name,
       category: 'شعارات وأختام',
     );

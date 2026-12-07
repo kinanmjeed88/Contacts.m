@@ -118,6 +118,10 @@ class EditorQuickFillIntent extends Intent {
   const EditorQuickFillIntent();
 }
 
+class EditorPhraseBankIntent extends Intent {
+  const EditorPhraseBankIntent();
+}
+
 /// Cross-platform modifier bindings (Ctrl on Windows/Linux/Android, Cmd on
 /// macOS) generated once so no shortcut ever drifts between platforms.
 Map<ShortcutActivator, Intent> buildPrimaryModifierShortcuts(
