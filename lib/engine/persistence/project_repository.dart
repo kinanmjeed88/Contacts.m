@@ -360,7 +360,7 @@ class ProjectRepository {
     final root = await rootDirectory();
     if (rawPath.startsWith('repo://')) {
       final rel = rawPath.substring('repo://'.length);
-      return p.normalize(p.join(root.path, p.posix.toPath(rel)));
+      return p.normalize(p.join(root.path, p.joinAll(rel.split('/'))));
     }
     if (await File(rawPath).exists()) return rawPath;
     final base = p.basename(rawPath);
@@ -368,7 +368,7 @@ class ProjectRepository {
     if (normalized.contains('/attachments/')) {
       final idx = normalized.lastIndexOf('/attachments/');
       final rel = normalized.substring(idx + 1);
-      return p.join(root.path, p.posix.toPath(rel));
+      return p.join(root.path, p.joinAll(rel.split('/')));
     }
     return p.join((await assetsDirectory()).path, base);
   }
@@ -388,13 +388,13 @@ class ProjectRepository {
     String resolveSync(String rawPath) {
       if (rawPath.startsWith('repo://')) {
         final rel = rawPath.substring('repo://'.length);
-        return p.normalize(p.join(root.path, p.posix.toPath(rel)));
+        return p.normalize(p.join(root.path, p.joinAll(rel.split('/'))));
       }
       if (File(rawPath).existsSync()) return rawPath;
       final normalized = rawPath.replaceAll('\\', '/');
       if (normalized.contains('/attachments/')) {
         final idx = normalized.lastIndexOf('/attachments/');
-        return p.join(root.path, p.posix.toPath(normalized.substring(idx + 1)));
+        return p.join(root.path, p.joinAll(normalized.substring(idx + 1).split('/')));
       }
       return p.join(assetsDir.path, p.basename(rawPath));
     }

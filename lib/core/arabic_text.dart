@@ -19,8 +19,6 @@ class NormalizedText {
 class ArabicTextNormalizer {
   ArabicTextNormalizer._();
 
-  static final RegExp _diacritics = RegExp(r'[\u064B-\u065F\u0670\u0640]');
-
   static String normalize(String input) =>
       normalizeWithMap(input.toLowerCase()).text;
 

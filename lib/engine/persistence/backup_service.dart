@@ -435,7 +435,7 @@ class BackupService {
           continue;
         }
         final rel = name.substring('data/'.length);
-        final target = File(p.join(staging.path, p.posix.toPath(rel)));
+        final target = File(p.join(staging.path, p.joinAll(rel.split('/'))));
         await target.parent.create(recursive: true);
         await target.writeAsBytes(entry.value, flush: true);
         if (name.startsWith('data/attachments/')) stagedAttachments++;
@@ -500,7 +500,7 @@ class BackupService {
       for (final entry in projects.entries) {
         final rebound = await repository.rebindLocalPaths(entry.value);
         final target = File(
-          p.join(root.path, p.posix.toPath(entry.key.substring('data/'.length))),
+          p.join(root.path, p.joinAll(entry.key.substring('data/'.length).split('/'))),
         );
         await journal.guardFile(target);
         await repository.atomicWriteJson(target, rebound.toJson());
@@ -524,7 +524,7 @@ class BackupService {
           document: reboundDoc,
         );
         final target = File(
-          p.join(root.path, p.posix.toPath(entry.key.substring('data/'.length))),
+          p.join(root.path, p.joinAll(entry.key.substring('data/'.length).split('/'))),
         );
         await journal.guardFile(target);
         await repository.atomicWriteJson(target, reboundTpl.toJson());

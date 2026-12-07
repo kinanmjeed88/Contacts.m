@@ -80,7 +80,7 @@ class AttachmentService {
         posix.contains(':')) {
       throw const FileSystemException('مسار مرفق غير صالح');
     }
-    final full = p.normalize(p.join(root.path, p.posix.toPath(posix)));
+    final full = p.normalize(p.join(root.path, p.joinAll(posix.split('/'))));
     if (!p.isWithin(root.path, full)) {
       throw const FileSystemException('مسار مرفق خارج مجلد البيانات');
     }
