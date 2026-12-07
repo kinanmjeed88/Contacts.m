@@ -1,17 +1,28 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:collection/collection.dart';
 import '../../core/constants.dart';
+import '../../core/diagnostics_service.dart';
 import '../../core/theme.dart';
 import '../../core/theme_controller.dart';
 import '../../domain/document_models.dart';
+import '../../domain/phrase_bank.dart';
+import '../../engine/document/document_controller.dart';
 import '../../engine/persistence/project_repository.dart';
+import '../../engine/search/global_search_service.dart';
 import '../../engine/templates/ministry_catalog.dart';
 import '../../engine/templates/template_engine.dart';
+import '../widgets/backup_section.dart';
 import '../widgets/developer_info_card.dart';
+import '../widgets/diagnostics_sheet.dart';
 import '../widgets/document_preview.dart';
+import '../widgets/editor_shortcuts.dart';
 import '../widgets/flip_coin_theme_switch.dart';
+import '../widgets/global_search_palette.dart';
 import 'editor_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -43,6 +54,8 @@ class _HomeScreenState extends State<HomeScreen> {
   late final List<OfficialTemplate> _builtInTemplates;
   late final List<OfficialLogoEntry> _officialLogos;
   late final ThemeController _themeController;
+  final GlobalSearchController _globalSearchController = GlobalSearchController();
+  List<PhraseItem> _customPhrases = const [];
   bool _loading = true;
 
   @override
@@ -56,6 +69,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _globalSearchController.dispose();
     _templateSearchCtrl.dispose();
     super.dispose();
   }
@@ -67,30 +81,141 @@ class _HomeScreenState extends State<HomeScreen> {
         widget.repository.listProjects(),
         widget.repository.listCustomTemplates(),
         widget.repository.listAssets(),
+        widget.repository.loadCustomPhrases(),
       ]);
       if (mounted) {
         setState(() {
           _projects = results[0] as List<OfficialDocument>;
           _customTemplates = results[1] as List<OfficialTemplate>;
           _assets = results[2] as List<AssetItem>;
+          _customPhrases = results[3] as List<PhraseItem>;
           _loading = false;
         });
+        _globalSearchController.updateIndex(
+          projects: _projects,
+          templates: [..._customTemplates, ..._builtInTemplates],
+          customPhrases: _customPhrases,
+        );
       }
-    } catch (_) {
+    } catch (error, stack) {
+      DiagnosticsService.instance.captureError('home.refresh', error, stack);
       if (mounted) setState(() => _loading = false);
     }
   }
 
-  Future<void> _openEditor(OfficialDocument doc) async {
+  Future<void> _openEditor(
+    OfficialDocument doc, {
+    int? revealPageIndex,
+    String? revealElementId,
+    bool openAttachments = false,
+  }) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => EditorScreen(
           initialDocument: doc,
           repository: widget.repository,
+          initialRevealPageIndex: revealPageIndex,
+          initialRevealElementId: revealElementId,
+          openAttachmentsOnStart: openAttachments,
         ),
       ),
     );
     await _refreshData();
+  }
+
+  Future<void> _openGlobalSearch() async {
+    await GlobalSearchPalette.show(
+      context,
+      controller: _globalSearchController,
+      onSelected: _onGlobalSearchHit,
+    );
+  }
+
+  Future<void> _onGlobalSearchHit(GlobalSearchHit hit) async {
+    switch (hit.kind) {
+      case SearchResultKind.project:
+      case SearchResultKind.element:
+      case SearchResultKind.attachment:
+        final id = hit.projectId;
+        if (id == null) return;
+        final project = _projects.where((p) => p.id == id).firstOrNull;
+        if (project != null) {
+          await _openEditor(
+            project,
+            revealPageIndex: hit.kind == SearchResultKind.element
+                ? hit.pageIndex
+                : null,
+            revealElementId: hit.kind == SearchResultKind.element
+                ? hit.elementId
+                : null,
+            openAttachments: hit.kind == SearchResultKind.attachment,
+          );
+        }
+      case SearchResultKind.template:
+        final tplId = hit.id;
+        final tpl = [..._customTemplates, ..._builtInTemplates]
+            .where((t) => t.id == tplId)
+            .firstOrNull;
+        if (tpl != null) {
+          await _openEditor(TemplateEngine.instantiateTemplate(tpl));
+        }
+      case SearchResultKind.phrase:
+        final phrase = hit.phrase ??
+            PhraseBank.filter(customPhrases: _customPhrases)
+                .where((p) => p.id == hit.id)
+                .firstOrNull;
+        if (phrase != null && mounted) {
+          await _showPhraseFromSearch(phrase);
+        }
+    }
+  }
+
+  Future<void> _showPhraseFromSearch(PhraseItem phrase) async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(phrase.title),
+        content: SizedBox(
+          width: 440,
+          child: SelectableText(
+            phrase.text,
+            style: const TextStyle(fontSize: 14, height: 1.7),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('إغلاق'),
+          ),
+          OutlinedButton.icon(
+            onPressed: () => Navigator.of(ctx).pop('copy'),
+            icon: const Icon(Icons.copy_outlined, size: 16),
+            label: const Text('نسخ'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(ctx).pop('new'),
+            icon: const Icon(Icons.note_add_outlined, size: 16),
+            label: const Text('كتاب جديد بهذه العبارة'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    if (action == 'copy') {
+      await Clipboard.setData(ClipboardData(text: phrase.text));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تم نسخ العبارة إلى الحافظة')),
+        );
+      }
+    } else if (action == 'new') {
+      final doc = TemplateEngine.createBlankDocument();
+      final ctrl = DocumentController(doc);
+      ctrl.insertPhrase(phrase);
+      final updated = ctrl.document;
+      ctrl.dispose();
+      await _openEditor(updated);
+    }
   }
 
   Future<void> _showNewBookDialog() async {
@@ -159,55 +284,80 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     final isWide = MediaQuery.of(context).size.width >= 820;
 
-    return Scaffold(
-      appBar: AppBar(
-        // Requirement 2: the app icon is shown by the launcher only; the
-        // in-app header keeps the title text without the square icon.
-        title: const Text(
-          AppConstants.appNameAr,
-          overflow: TextOverflow.ellipsis,
-        ),
-        actions: [
-          FlipCoinThemeSwitch(
-            controller: _themeController,
-            size: 44,
+    return Shortcuts(
+      shortcuts: buildPrimaryModifierShortcuts(const {
+        LogicalKeyboardKey.keyK: EditorGlobalSearchIntent(),
+      }),
+      child: Actions(
+        actions: {
+          EditorGlobalSearchIntent: CallbackAction<EditorGlobalSearchIntent>(
+            onInvoke: (_) {
+              unawaited(_openGlobalSearch());
+              return null;
+            },
           ),
-          const SizedBox(width: 6),
-        ],
-      ),
-      // Requirement 1: a single floating "+" button, bottom-left corner.
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'new-official-book',
-        tooltip: 'كتاب رسمي جديد',
-        onPressed: _showNewBookDialog,
-        backgroundColor: AppTheme.accentGold,
-        foregroundColor: Colors.white,
-        child: const Icon(Icons.add, size: 30),
-      ),
-      floatingActionButtonLocation:
-          const _StartFloatFabLocationWithSafeArea(),
-      drawer: isWide ? null : Drawer(child: _buildNavList(closeDrawer: true)),
-      body: Row(
-        children: [
-          if (isWide)
-            Container(
-              width: 230,
-              color: Theme.of(context).colorScheme.surface,
-              child: _buildNavList(closeDrawer: false),
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            appBar: AppBar(
+              // Requirement 2: the app icon is shown by the launcher only; the
+              // in-app header keeps the title text without the square icon.
+              title: const Text(
+                AppConstants.appNameAr,
+                overflow: TextOverflow.ellipsis,
+              ),
+              actions: [
+                IconButton(
+                  key: const ValueKey('home-global-search-button'),
+                  icon: const Icon(Icons.search),
+                  tooltip: 'بحث شامل (Ctrl+K)',
+                  onPressed: () => unawaited(_openGlobalSearch()),
+                ),
+                FlipCoinThemeSwitch(
+                  controller: _themeController,
+                  size: 44,
+                ),
+                const SizedBox(width: 6),
+              ],
             ),
-          if (isWide) const VerticalDivider(width: 1),
-          Expanded(
-            // Built-in templates (1) & settings/developer info (4) live
-            // entirely in memory; only disk-backed sections (0, 2, 3) wait
-            // for repository IO to finish.
-            child: _loading &&
-                    (_selectedSection == 0 ||
-                        _selectedSection == 2 ||
-                        _selectedSection == 3)
-                ? const Center(child: CircularProgressIndicator())
-                : _buildCurrentSection(),
+            // Requirement 1: a single floating "+" button, bottom-left corner.
+            floatingActionButton: FloatingActionButton(
+              heroTag: 'new-official-book',
+              tooltip: 'كتاب رسمي جديد',
+              onPressed: _showNewBookDialog,
+              backgroundColor: AppTheme.accentGold,
+              foregroundColor: Colors.white,
+              child: const Icon(Icons.add, size: 30),
+            ),
+            floatingActionButtonLocation:
+                const _StartFloatFabLocationWithSafeArea(),
+            drawer:
+                isWide ? null : Drawer(child: _buildNavList(closeDrawer: true)),
+            body: Row(
+              children: [
+                if (isWide)
+                  Container(
+                    width: 230,
+                    color: Theme.of(context).colorScheme.surface,
+                    child: _buildNavList(closeDrawer: false),
+                  ),
+                if (isWide) const VerticalDivider(width: 1),
+                Expanded(
+                  // Built-in templates (1) & settings/developer info (4) live
+                  // entirely in memory; only disk-backed sections (0, 2, 3) wait
+                  // for repository IO to finish.
+                  child: _loading &&
+                          (_selectedSection == 0 ||
+                              _selectedSection == 2 ||
+                              _selectedSection == 3)
+                      ? const Center(child: CircularProgressIndicator())
+                      : _buildCurrentSection(),
+                ),
+              ],
+            ),
           ),
-        ],
+        ),
       ),
     );
   }
@@ -319,6 +469,56 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
+        const SizedBox(height: 12),
+        Material(
+          color: context.appColors.surface,
+          borderRadius: BorderRadius.circular(12),
+          child: InkWell(
+            key: const ValueKey('home-global-search-bar'),
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => unawaited(_openGlobalSearch()),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: context.appColors.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.search, size: 20, color: context.appColors.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'ابحث في المشاريع والنماذج والعبارات والمرفقات…',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: context.appColors.secondaryText,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.appColors.subtleFill,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'Ctrl+K',
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: context.appColors.secondaryText,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
         const SizedBox(height: 20),
         Row(
           children: [
@@ -382,7 +582,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: Container(
                           color: context.appColors.subtleFill,
                           padding: const EdgeInsets.all(10),
-                          child: DocumentPreviewWidget(page: doc.pages.first),
+                          child: DocumentPreviewWidget(
+                            page: doc.pages.first,
+                            showPageNumbers: doc.showPageNumbers,
+                            totalPages: doc.pages.length,
+                            pageNumberFormat: doc.pageNumberFormat,
+                          ),
                         ),
                       ),
                       Padding(
@@ -1047,6 +1252,9 @@ class _HomeScreenState extends State<HomeScreen> {
                     padding: const EdgeInsets.all(10),
                     child: DocumentPreviewWidget(
                       page: tpl.document.pages.first,
+                      showPageNumbers: tpl.document.showPageNumbers,
+                      totalPages: tpl.document.pages.length,
+                      pageNumberFormat: tpl.document.pageNumberFormat,
                     ),
                   ),
                   if (tpl.referenceImageAsset != null)
@@ -1422,6 +1630,25 @@ class _HomeScreenState extends State<HomeScreen> {
                 subtitle: Text('A4 (210 × 297 ملم) بوحدات قياس منطقية مستقلة عن الشاشة.'),
               ),
             ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        BackupSection(
+          repository: widget.repository,
+          themeController: _themeController,
+          onRestored: _refreshData,
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: ListTile(
+            key: const ValueKey('settings-diagnostics-tile'),
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('سجل الأخطاء وتقرير الدعم الفني'),
+            subtitle: const Text(
+              'عرض الأخطاء المسجلة محلياً ونسخ أو تصدير تقرير تشخيصي كامل.',
+            ),
+            trailing: const Icon(Icons.chevron_left),
+            onTap: () => unawaited(DiagnosticsSheet.show(context)),
           ),
         ),
         const SizedBox(height: 24),

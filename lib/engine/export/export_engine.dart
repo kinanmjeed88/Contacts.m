@@ -9,6 +9,7 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../domain/document_models.dart';
+import '../document/text_flow_engine.dart';
 import '../rendering/document_renderer.dart';
 import 'filename_sanitizer.dart';
 
@@ -56,8 +57,19 @@ class ExportEngine {
   static Future<Uint8List> exportPageToPngBytes(
     DocPage page, {
     int dpi = 200,
+    int pageNumber = 1,
+    int totalPages = 1,
+    bool showPageNumbers = false,
+    PageNumberFormat pageNumberFormat = PageNumberFormat.pageOfTotal,
   }) async {
-    final uiImage = await DocumentRenderer.renderPageToImage(page, dpi: dpi);
+    final uiImage = await DocumentRenderer.renderPageToImage(
+      page,
+      dpi: dpi,
+      pageNumber: pageNumber,
+      totalPages: totalPages,
+      showPageNumbers: showPageNumbers,
+      pageNumberFormat: pageNumberFormat,
+    );
     final byteData = await uiImage.toByteData(format: ui.ImageByteFormat.png);
     uiImage.dispose();
     if (byteData == null) {
@@ -70,8 +82,19 @@ class ExportEngine {
     DocPage page, {
     int dpi = 200,
     int quality = 92,
+    int pageNumber = 1,
+    int totalPages = 1,
+    bool showPageNumbers = false,
+    PageNumberFormat pageNumberFormat = PageNumberFormat.pageOfTotal,
   }) async {
-    final pngBytes = await exportPageToPngBytes(page, dpi: dpi);
+    final pngBytes = await exportPageToPngBytes(
+      page,
+      dpi: dpi,
+      pageNumber: pageNumber,
+      totalPages: totalPages,
+      showPageNumbers: showPageNumbers,
+      pageNumberFormat: pageNumberFormat,
+    );
     final decoded = img.decodePng(pngBytes);
     if (decoded == null) {
       throw StateError('فشل ترميز الصفحة إلى JPEG');
@@ -86,18 +109,26 @@ class ExportEngine {
     int dpi = 200,
     List<int>? pageIndices,
   }) async {
+    final flowed = TextFlowEngine.reconcile(document);
     final pdf = pw.Document(
-      title: document.name,
+      title: flowed.name,
       author: 'استوديو الكتب الرسمية',
     );
 
     final indices =
-        pageIndices ?? List<int>.generate(document.pages.length, (i) => i);
+        pageIndices ?? List<int>.generate(flowed.pages.length, (i) => i);
 
     for (final idx in indices) {
-      if (idx < 0 || idx >= document.pages.length) continue;
-      final page = document.pages[idx];
-      final pngBytes = await exportPageToPngBytes(page, dpi: dpi);
+      if (idx < 0 || idx >= flowed.pages.length) continue;
+      final page = flowed.pages[idx];
+      final pngBytes = await exportPageToPngBytes(
+        page,
+        dpi: dpi,
+        pageNumber: idx + 1,
+        totalPages: flowed.pages.length,
+        showPageNumbers: flowed.showPageNumbers,
+        pageNumberFormat: flowed.pageNumberFormat,
+      );
       final pdfImage = pw.MemoryImage(pngBytes);
       final format = PdfPageFormat(
         page.widthMm * PdfPageFormat.mm,

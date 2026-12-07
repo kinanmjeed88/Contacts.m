@@ -21,6 +21,9 @@ dependencies:
   shared_preferences: ^2.3.2
   uuid: ^4.5.1
   url_launcher: ^6.3.1
+  archive: ^3.6.1
+  crypto: ^3.0.3
+  collection: ^1.18.0
 
 dev_dependencies:
   flutter_test:

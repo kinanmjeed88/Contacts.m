@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
+
+import '../../core/diagnostics_service.dart';
 import '../../domain/document_models.dart';
+import '../../domain/phrase_bank.dart';
+import '../../domain/smart_fields.dart';
+import 'text_flow_engine.dart';
 
 enum AlignmentAction {
   left,
@@ -10,6 +16,10 @@ enum AlignmentAction {
   centerV,
   bottom,
 }
+
+enum AlignmentTarget { pageMargins, selectionBounds }
+
+enum DistributeAxis { horizontal, vertical }
 
 /// Active canvas interaction mode.
 ///
@@ -42,18 +52,24 @@ class DocumentController extends ChangeNotifier {
   bool _isDirty = false;
   CanvasTool _canvasTool = CanvasTool.select;
 
+  // Focus mode (distraction-free writing; editor-only, never affects export).
+  bool _focusMode = false;
+  bool _focusDimsNonBody = false;
+
+  // Single undo snapshot captured when an inline text editing session opens.
+  OfficialDocument? _textEditSnapshot;
+
   // Table editing state — the cell opened by the floating in-place editor.
   String? _tableEditingElementId;
   int? _tableEditingRow;
   int? _tableEditingCol;
-  String _tableEditingOriginalText = '';
 
   // Clipboard used when cutting/pasting table rows & columns.
   List<String>? _rowClipboard;
   String? _cellClipboard;
 
   DocumentController(OfficialDocument initialDocument)
-      : _document = initialDocument;
+      : _document = TextFlowEngine.reconcile(initialDocument);
 
   OfficialDocument get document => _document;
   int get activePageIndex => _activePageIndex;
@@ -71,6 +87,27 @@ class DocumentController extends ChangeNotifier {
   double get zoom => _zoom;
   bool get isDirty => _isDirty;
   CanvasTool get canvasTool => _canvasTool;
+  bool get focusMode => _focusMode;
+  bool get focusDimsNonBody => _focusDimsNonBody;
+
+  /// Toggles distraction-free focus mode. Leaving pan tool & committing any
+  /// open editor first keeps selection handles in a consistent state.
+  void setFocusMode(bool enabled) {
+    if (_focusMode == enabled) return;
+    if (isEditingTableCell) commitTableCellEdit();
+    if (_editingElementId != null) stopEditingText();
+    _focusMode = enabled;
+    if (enabled) _canvasTool = CanvasTool.select;
+    notifyListeners();
+  }
+
+  void toggleFocusMode() => setFocusMode(!_focusMode);
+
+  void setFocusDimsNonBody(bool value) {
+    if (_focusDimsNonBody == value) return;
+    _focusDimsNonBody = value;
+    notifyListeners();
+  }
 
   /// Switches between the Select/Move tool and the Hand/Pan tool.
   ///
@@ -81,10 +118,12 @@ class DocumentController extends ChangeNotifier {
     if (isEditingTableCell) {
       commitTableCellEdit();
     }
+    if (_editingElementId != null) {
+      stopEditingText();
+    }
     if (tool == CanvasTool.pan) {
       _selectedIds.clear();
     }
-    _editingElementId = null;
     _clearTableCellState();
     if (_canvasTool == tool && !hadEditing && tool != CanvasTool.pan) {
       // Still notify so toolbar highlights & status stay in sync.
@@ -128,7 +167,11 @@ class DocumentController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _commit(OfficialDocument nextDoc, {bool recordHistory = true}) {
+  void _commit(
+    OfficialDocument nextDoc, {
+    bool recordHistory = true,
+    bool reconcileFlow = true,
+  }) {
     if (recordHistory) {
       _undoStack.add(_document);
       if (_undoStack.length > _maxHistory) {
@@ -136,12 +179,37 @@ class DocumentController extends ChangeNotifier {
       }
       _redoStack.clear();
     }
-    _document = nextDoc.copyWith(updatedAt: DateTime.now());
+    final anchorId =
+        _document.pages.isNotEmpty && _activePageIndex < _document.pages.length
+            ? _document.pages[_activePageIndex].id
+            : null;
+    final fallbackSourceId = _document.pages.isNotEmpty &&
+            _activePageIndex < _document.pages.length
+        ? _document.pages[_activePageIndex].flowSourcePageId
+        : null;
+
+    _document = (reconcileFlow ? TextFlowEngine.reconcile(nextDoc) : nextDoc)
+        .copyWith(updatedAt: DateTime.now());
+    if (_document.pages.isEmpty) return;
+    var newIndex =
+        anchorId == null ? -1 : _document.pages.indexWhere((p) => p.id == anchorId);
+    if (newIndex < 0 && fallbackSourceId != null) {
+      newIndex =
+          _document.pages.indexWhere((p) => p.id == fallbackSourceId);
+    }
+    _activePageIndex = newIndex >= 0
+        ? newIndex
+        : _activePageIndex.clamp(0, _document.pages.length - 1);
+    if (_selectedIds.isNotEmpty) {
+      final validIds = activePage.elements.map((e) => e.id).toSet();
+      _selectedIds.removeWhere((id) => !validIds.contains(id));
+    }
     _isDirty = true;
     notifyListeners();
   }
 
   void undo() {
+    if (_editingElementId != null || isEditingTableCell) stopEditingText();
     if (!canUndo) return;
     _redoStack.add(_document);
     _document = _undoStack.removeLast();
@@ -156,6 +224,7 @@ class DocumentController extends ChangeNotifier {
   }
 
   void redo() {
+    if (_editingElementId != null || isEditingTableCell) stopEditingText();
     if (!canRedo) return;
     _undoStack.add(_document);
     _document = _redoStack.removeLast();
@@ -234,13 +303,114 @@ class DocumentController extends ChangeNotifier {
     } else {
       _selectedIds.add(id);
     }
-    if (_editingElementId != id) {
-      _editingElementId = null;
+    if (_editingElementId != null && _editingElementId != id) {
+      stopEditingText();
     }
     notifyListeners();
   }
 
+  /// Toggles [id] in the selection (Ctrl/Shift + click behaviour). Grouped
+  /// elements are always toggled together as one unit.
+  void toggleElementSelection(String id) {
+    final matches = activePage.elements.where((e) => e.id == id);
+    final target = matches.isEmpty ? null : matches.first;
+    if (target == null) return;
+    _canvasTool = CanvasTool.select;
+    final groupIds = <String>{
+      if (target.groupId != null) target.groupId!,
+    };
+    final related = activePage.elements
+        .where((e) => e.id == id || (e.groupId != null && groupIds.contains(e.groupId)))
+        .map((e) => e.id)
+        .toList();
+    final allSelected = related.every(_selectedIds.contains);
+    if (allSelected) {
+      _selectedIds.removeAll(related);
+    } else {
+      _selectedIds.addAll(related);
+    }
+    notifyListeners();
+  }
+
+  /// Selects all selectable (visible, unlocked, non-background) elements on
+  /// the active page — `Ctrl+A` when no text input has focus.
+  void selectAllOnPage() {
+    if (_editingElementId != null || isEditingTableCell) return;
+    _canvasTool = CanvasTool.select;
+    _selectedIds
+      ..clear()
+      ..addAll(
+        activePage.elements
+            .where((e) => _isMarqueeSelectable(e))
+            .map((e) => e.id),
+      );
+    notifyListeners();
+  }
+
+  /// Rubber-band (marquee) selection in page millimetre coordinates.
+  ///
+  /// Unlocked visible elements intersecting [rectMm] are selected; page-covering
+  /// frames only join when fully enclosed so dragging across body text never
+  /// accidentally grabs the page border.
+  void selectInRect(Rect rectMm, {bool additive = false}) {
+    if (_editingElementId != null) stopEditingText();
+    if (isEditingTableCell) commitTableCellEdit();
+    _canvasTool = CanvasTool.select;
+    if (!additive) _selectedIds.clear();
+    if (rectMm.width < 0.3 || rectMm.height < 0.3) {
+      notifyListeners();
+      return;
+    }
+    final hitIds = <String>{};
+    for (final el in activePage.elements) {
+      if (!_isMarqueeSelectable(el)) continue;
+      final bounds = Rect.fromLTWH(el.x, el.y, el.width, el.height);
+      final isFrame = el.type == ElementType.frame;
+      final hit = isFrame
+          ? (rectMm.contains(bounds.topLeft) && rectMm.contains(bounds.bottomRight))
+          : rectMm.overlaps(bounds);
+      if (hit) {
+        if (el.groupId != null) {
+          hitIds.addAll(
+            activePage.elements
+                .where((e) => e.groupId == el.groupId && e.visible)
+                .map((e) => e.id),
+          );
+        } else {
+          hitIds.add(el.id);
+        }
+      }
+    }
+    _selectedIds.addAll(hitIds);
+    notifyListeners();
+  }
+
+  static bool _isMarqueeSelectable(DocElement e) =>
+      e.visible && !e.locked && e.type != ElementType.background;
+
+  /// Bounding box (mm) of all currently selected elements on the active page.
+  Rect? get selectionBoundsMm {
+    final els = selectedElements;
+    if (els.isEmpty) return null;
+    var left = double.infinity;
+    var top = double.infinity;
+    var right = double.negativeInfinity;
+    var bottom = double.negativeInfinity;
+    for (final e in els) {
+      left = left < e.x ? left : e.x;
+      top = top < e.y ? top : e.y;
+      final r = e.x + e.width;
+      final b = e.y + e.height;
+      right = right > r ? right : r;
+      bottom = bottom > b ? bottom : b;
+    }
+    return Rect.fromLTRB(left, top, right, bottom);
+  }
+
   void clearSelection() {
+    if (_editingElementId != null || isEditingTableCell) {
+      stopEditingText();
+    }
     _selectedIds.clear();
     _editingElementId = null;
     _clearTableCellState();
@@ -257,9 +427,14 @@ class DocumentController extends ChangeNotifier {
   }
 
   void startEditingText(String id) {
+    if (_editingElementId != null && _editingElementId != id) {
+      stopEditingText();
+    }
     final matches = activePage.elements.where((e) => e.id == id);
     final el = matches.isEmpty ? null : matches.first;
     if (el == null || el.locked || el.type != ElementType.text) return;
+    if (isEditingTableCell) commitTableCellEdit();
+    _textEditSnapshot ??= _document;
     _selectedIds
       ..clear()
       ..add(id);
@@ -268,19 +443,56 @@ class DocumentController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ends the inline text editing session, records **one** undo step for the
+  /// entire session, and reconciles multi-page text flow exactly once so the
+  /// caret/focus never jumps while typing.
   void stopEditingText() {
     if (_editingElementId != null || isEditingTableCell) {
       _editingElementId = null;
       _clearTableCellState();
+      final before = _textEditSnapshot;
+      _textEditSnapshot = null;
+      if (before != null && _hasTextChanges(before.pages, _document.pages)) {
+        _undoStack.add(before);
+        if (_undoStack.length > _maxHistory) _undoStack.removeAt(0);
+        _redoStack.clear();
+        _commit(_document, recordHistory: false);
+        return;
+      }
       notifyListeners();
     }
+  }
+
+  static bool _hasTextChanges(List<DocPage> a, List<DocPage> b) {
+    if (a.length != b.length) return true;
+    for (var p = 0; p < a.length; p++) {
+      if (a[p].elements.length != b[p].elements.length) return true;
+      for (var e = 0; e < a[p].elements.length; e++) {
+        final ea = a[p].elements[e];
+        final eb = b[p].elements[e];
+        if (ea.id != eb.id ||
+            ea.text != eb.text ||
+            ea.width != eb.width ||
+            ea.height != eb.height) {
+          return true;
+        }
+        if (ea.tableRows != eb.tableRows || ea.tableCols != eb.tableCols) {
+          return true;
+        }
+        for (var r = 0; r < ea.safeTableRows; r++) {
+          for (var c = 0; c < ea.safeTableCols; c++) {
+            if (ea.tableCellText(r, c) != eb.tableCellText(r, c)) return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   void _clearTableCellState() {
     _tableEditingElementId = null;
     _tableEditingRow = null;
     _tableEditingCol = null;
-    _tableEditingOriginalText = '';
   }
 
   DocElement? _elementById(String id) {
@@ -301,6 +513,10 @@ class DocumentController extends ChangeNotifier {
     if (el == null || el.type != ElementType.table || el.locked) return;
     if (row < 0 || row >= el.safeTableRows) return;
     if (col < 0 || col >= el.safeTableCols) return;
+    if (_editingElementId != null || isEditingTableCell) {
+      stopEditingText();
+    }
+    _textEditSnapshot ??= _document;
     _selectedIds
       ..clear()
       ..add(id);
@@ -308,7 +524,6 @@ class DocumentController extends ChangeNotifier {
     _tableEditingElementId = id;
     _tableEditingRow = row;
     _tableEditingCol = col;
-    _tableEditingOriginalText = el.tableCellText(row, col);
     notifyListeners();
   }
 
@@ -334,25 +549,7 @@ class DocumentController extends ChangeNotifier {
 
   /// Closes the cell editor and registers one undo entry for the whole edit.
   void commitTableCellEdit() {
-    if (!isEditingTableCell) return;
-    final id = _tableEditingElementId!;
-    final row = _tableEditingRow!;
-    final col = _tableEditingCol!;
-    final original = _tableEditingOriginalText;
-    final el = _elementById(id);
-    _clearTableCellState();
-    if (el != null) {
-      final current = el.tableCellText(row, col);
-      if (current != original) {
-        // Rewind the live text to the original, snapshot, then re-apply.
-        final reverted = _setCellValue(el, row, col, original);
-        _document = _replaceElement(_document, reverted);
-        recordSnapshotForDragStart();
-        _document = _replaceElement(_document, el);
-        _isDirty = true;
-      }
-    }
-    notifyListeners();
+    stopEditingText();
   }
 
   OfficialDocument _replaceElement(OfficialDocument doc, DocElement element) {
@@ -683,10 +880,15 @@ class DocumentController extends ChangeNotifier {
   void _updateActivePage(
     DocPage Function(DocPage page) updater, {
     bool recordHistory = true,
+    bool reconcileFlow = true,
   }) {
     final pages = List<DocPage>.from(_document.pages);
     pages[_activePageIndex] = updater(pages[_activePageIndex]);
-    _commit(_document.copyWith(pages: pages), recordHistory: recordHistory);
+    _commit(
+      _document.copyWith(pages: pages),
+      recordHistory: recordHistory,
+      reconcileFlow: reconcileFlow,
+    );
   }
 
   // Element CRUD
@@ -845,6 +1047,12 @@ class DocumentController extends ChangeNotifier {
     DocElement updated, {
     bool recordHistory = true,
   }) {
+    // Editing a flowed body chunk (on page 1 or a continuation page) writes
+    // back into the single source text element so pagination stays lossless.
+    if (TextFlowEngine.isFlowBodyChunk(updated)) {
+      updateElementTextSlice(updated, updated.text, recordHistory: recordHistory);
+      return;
+    }
     _updateActivePage(
       (page) => page.copyWith(
         elements: page.elements
@@ -852,6 +1060,7 @@ class DocumentController extends ChangeNotifier {
             .toList(),
       ),
       recordHistory: recordHistory,
+      reconcileFlow: recordHistory && _editingElementId == null,
     );
   }
 
@@ -868,6 +1077,44 @@ class DocumentController extends ChangeNotifier {
     );
   }
 
+  /// Live/committed edit of the **visible page slice** of a text element.
+  ///
+  /// For flowed elements (page-1 source or continuation chunk), [newSlice] is
+  /// spliced into the source element's full text range; pagination runs once
+  /// when [recordHistory] is true (or when the inline edit session closes).
+  void updateElementTextSlice(
+    DocElement target,
+    String newSlice, {
+    bool recordHistory = false,
+  }) {
+    if (TextFlowEngine.hasFlowRange(target)) {
+      final merged = TextFlowEngine.mergeChunkEditIntoSource(
+        _document,
+        target.copyWith(text: newSlice),
+      );
+      if (merged != null) {
+        final next = TextFlowEngine.isFlowBodyChunk(target)
+            ? _replaceElement(merged, target.copyWith(text: newSlice))
+            : merged;
+        _commit(
+          next,
+          recordHistory: recordHistory,
+          reconcileFlow: recordHistory && _editingElementId == null,
+        );
+        return;
+      }
+    }
+    updateElement(target.copyWith(text: newSlice), recordHistory: recordHistory);
+  }
+
+  /// Keyboard arrow-key nudge with one undo entry per invocation.
+  void nudgeSelected(double dxMm, double dyMm) {
+    if (_selectedIds.isEmpty || _editingElementId != null || isEditingTableCell) {
+      return;
+    }
+    moveSelectedBy(dxMm, dyMm, recordHistory: true);
+  }
+
   void recordSnapshotForDragStart() {
     _undoStack.add(_document);
     if (_undoStack.length > _maxHistory) {
@@ -878,48 +1125,164 @@ class DocumentController extends ChangeNotifier {
 
   void deleteSelected() {
     if (_selectedIds.isEmpty) return;
-    _updateActivePage(
-      (page) => page.copyWith(
-        elements: page.elements
+    var doc = _document;
+    // Deleting a flowed body chunk removes that text slice from the source.
+    final chunks = activePage.elements
+        .where(
+          (e) =>
+              _selectedIds.contains(e.id) &&
+              !e.locked &&
+              TextFlowEngine.isFlowBodyChunk(e),
+        )
+        .toList();
+    for (final chunk in chunks) {
+      final merged = TextFlowEngine.mergeChunkEditIntoSource(
+        doc,
+        chunk.copyWith(text: ''),
+      );
+      if (merged != null) doc = merged;
+    }
+    final pageId = activePage.id;
+    final pages = doc.pages.map((p) {
+      if (p.id != pageId) return p;
+      return p.copyWith(
+        elements: p.elements
             .where((e) => !_selectedIds.contains(e.id) || e.locked)
             .toList(),
-      ),
-    );
+      );
+    }).toList();
     _selectedIds.clear();
     _editingElementId = null;
+    _textEditSnapshot = null;
+    _commit(doc.copyWith(pages: pages));
   }
 
   // Clipboard
-  void copySelected() {
-    _clipboard = selectedElements.map((e) => e.copyWith()).toList();
+  void copySelected({bool syncSystemClipboard = false}) {
+    final els = selectedElements.where((e) => e.visible).toList();
+    if (els.isEmpty) return;
+    _clipboard = els.map((e) => e.copyWith()).toList();
+    if (syncSystemClipboard) {
+      final plain = clipboardPlainText(_clipboard);
+      if (plain.isNotEmpty) {
+        Clipboard.setData(ClipboardData(text: plain)).catchError(
+          (Object error, StackTrace stack) {
+            DiagnosticsService.instance
+                .captureError('clipboard.copy', error, stack);
+          },
+        );
+      }
+    }
     notifyListeners();
   }
 
-  void cutSelected() {
-    copySelected();
+  void cutSelected({bool syncSystemClipboard = false}) {
+    copySelected(syncSystemClipboard: syncSystemClipboard);
+    if (_clipboard.isEmpty) return;
     deleteSelected();
   }
 
-  void pasteClipboard() {
+  /// Extracts shareable plain text from copied elements (tables become TSV).
+  static String clipboardPlainText(List<DocElement> elements) {
+    final parts = <String>[];
+    for (final e in elements) {
+      if (e.type == ElementType.text && e.text.isNotEmpty) {
+        parts.add(e.text);
+      } else if (e.type == ElementType.table) {
+        for (var r = 0; r < e.safeTableRows; r++) {
+          parts.add(
+            List.generate(e.safeTableCols, (c) => e.tableCellText(r, c))
+                .join('\t'),
+          );
+        }
+      }
+    }
+    return parts.join('\n');
+  }
+
+  void pasteClipboard({Offset? centerMm}) {
     if (_clipboard.isEmpty) return;
+    if (_editingElementId != null) stopEditingText();
+    if (isEditingTableCell) commitTableCellEdit();
     var z = _nextZIndex();
+    final page = activePage;
+    final groupRemap = <String, String>{};
+
+    var minX = double.infinity;
+    var minY = double.infinity;
+    for (final e in _clipboard) {
+      if (e.x < minX) minX = e.x;
+      if (e.y < minY) minY = e.y;
+    }
+
     final pasted = _clipboard.map((e) {
+      var nx = centerMm != null ? centerMm.dx + (e.x - minX) : e.x + 6;
+      var ny = centerMm != null ? centerMm.dy + (e.y - minY) : e.y + 6;
+      // Keep pasted content on the page whenever its size allows.
+      if (nx + e.width > page.widthMm - 4) {
+        nx = (page.widthMm - page.marginRightMm - e.width).clamp(2.0, page.widthMm);
+      }
+      if (ny + e.height > page.heightMm - 4) {
+        ny = (page.heightMm - page.marginBottomMm - e.height).clamp(2.0, page.heightMm);
+      }
+      String? newGroupId;
+      final oldGroup = e.groupId;
+      if (oldGroup != null) {
+        newGroupId = groupRemap.putIfAbsent(oldGroup, _uuid.v4);
+      }
       return e.copyWith(
         id: _uuid.v4(),
         name: '${e.name} (نسخة)',
-        x: e.x + 6,
-        y: e.y + 6,
+        x: nx < 0 ? 2.0 : nx,
+        y: ny < 0 ? 2.0 : ny,
         zIndex: z++,
         locked: false,
+        groupId: newGroupId,
+        clearGroupId: oldGroup == null,
+        metadata: Map<String, dynamic>.from(e.metadata)
+          ..remove(TextFlowEngine.managedKey)
+          ..remove(TextFlowEngine.sourceElementKey)
+          ..remove(TextFlowEngine.roleKey)
+          ..remove(TextFlowEngine.startKey)
+          ..remove(TextFlowEngine.endKey),
       );
     }).toList();
     _updateActivePage(
       (page) => page.copyWith(elements: [...page.elements, ...pasted]),
     );
+    _canvasTool = CanvasTool.select;
     _selectedIds
       ..clear()
       ..addAll(pasted.map((e) => e.id));
     notifyListeners();
+  }
+
+  /// Pastes copied elements when available, otherwise inserts system plain
+  /// text as a new editable text element near the page centre.
+  Future<void> pasteFromSystemClipboard() async {
+    if (_clipboard.isNotEmpty) {
+      pasteClipboard();
+      return;
+    }
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final text = data?.text?.trim();
+      if (text == null || text.isEmpty) return;
+      addTextElement(
+        text: text,
+        name: 'نص ملصوق',
+        x: activePage.marginLeftMm + 8,
+        y: activePage.heightMm * 0.4,
+        width: (activePage.widthMm -
+                activePage.marginLeftMm -
+                activePage.marginRightMm -
+                16)
+            .clamp(40.0, activePage.widthMm - 8),
+        height: 24,
+      );
+    } catch (error, stack) {
+      DiagnosticsService.instance.captureError('clipboard.paste', error, stack);
+    }
   }
 
   void duplicateSelected() {
@@ -1007,40 +1370,151 @@ class DocumentController extends ChangeNotifier {
     );
   }
 
-  // Alignment relative to page margins
-  void alignSelected(AlignmentAction action) {
+  // Alignment relative to page margins (default) or to the selection bounds.
+  void alignSelected(
+    AlignmentAction action, {
+    AlignmentTarget target = AlignmentTarget.pageMargins,
+  }) {
     if (_selectedIds.isEmpty) return;
     final page = activePage;
+    final bounds = target == AlignmentTarget.selectionBounds
+        ? selectionBoundsMm
+        : null;
+    if (target == AlignmentTarget.selectionBounds &&
+        (bounds == null || _selectedIds.length < 2)) {
+      return;
+    }
+
+    final left = bounds?.left ?? page.marginLeftMm;
+    final right = bounds?.right ?? (page.widthMm - page.marginRightMm);
+    final top = bounds?.top ?? page.marginTopMm;
+    final bottom = bounds?.bottom ?? (page.heightMm - page.marginBottomMm);
+    final centerX = bounds != null ? bounds.center.dx : page.widthMm / 2;
+    final centerY = bounds != null ? bounds.center.dy : page.heightMm / 2;
+
     _updateActivePage(
       (p) => p.copyWith(
         elements: p.elements.map((e) {
           if (!_selectedIds.contains(e.id) || e.locked) return e;
           switch (action) {
             case AlignmentAction.left:
-              return e.copyWith(x: page.marginLeftMm);
+              return e.copyWith(x: _roundMm(left));
             case AlignmentAction.centerH:
-              return e.copyWith(x: (page.widthMm - e.width) / 2);
+              return e.copyWith(x: _roundMm(centerX - e.width / 2));
             case AlignmentAction.right:
-              return e.copyWith(x: page.widthMm - page.marginRightMm - e.width);
+              return e.copyWith(x: _roundMm(right - e.width));
             case AlignmentAction.top:
-              return e.copyWith(y: page.marginTopMm);
+              return e.copyWith(y: _roundMm(top));
             case AlignmentAction.centerV:
-              return e.copyWith(y: (page.heightMm - e.height) / 2);
+              return e.copyWith(y: _roundMm(centerY - e.height / 2));
             case AlignmentAction.bottom:
-              return e.copyWith(
-                  y: page.heightMm - page.marginBottomMm - e.height);
+              return e.copyWith(y: _roundMm(bottom - e.height));
           }
         }).toList(),
       ),
     );
   }
 
+  void alignSelectedToSelection(AlignmentAction action) =>
+      alignSelected(action, target: AlignmentTarget.selectionBounds);
+
+  /// Distributes >= 3 unlocked selected elements with equal *edge gaps* along
+  /// [axis], keeping the outermost pair fixed. When elements overlap (negative
+  /// gap sum), falls back to equal centre-to-centre spacing.
+  void distributeSelected(DistributeAxis axis) {
+    final movable = selectedElements.where((e) => !e.locked).toList();
+    if (movable.length < 3) return;
+    final horizontal = axis == DistributeAxis.horizontal;
+    double start(DocElement e) => horizontal ? e.x : e.y;
+    double size(DocElement e) => horizontal ? e.width : e.height;
+    double center(DocElement e) => start(e) + size(e) / 2;
+
+    final bounds = selectionBoundsMm!;
+    final spanStart = horizontal ? bounds.left : bounds.top;
+    final spanEnd = horizontal ? bounds.right : bounds.bottom;
+    final totalSize = movable.fold<double>(0, (sum, e) => sum + size(e));
+    final freeSpace = (spanEnd - spanStart) - totalSize;
+
+    final sorted = List<DocElement>.from(movable)
+      ..sort((a, b) => start(a).compareTo(start(b)));
+    final targets = <String, double>{};
+
+    if (freeSpace >= -0.01) {
+      final gap = freeSpace / (sorted.length - 1);
+      var cursor = spanStart;
+      for (final e in sorted) {
+        targets[e.id] = cursor;
+        cursor += size(e) + gap;
+      }
+    } else {
+      sorted.sort((a, b) => center(a).compareTo(center(b)));
+      final firstCenter = center(sorted.first);
+      final lastCenter = center(sorted.last);
+      final step = (lastCenter - firstCenter) / (sorted.length - 1);
+      for (var i = 0; i < sorted.length; i++) {
+        targets[sorted[i].id] = firstCenter + step * i - size(sorted[i]) / 2;
+      }
+    }
+
+    _updateActivePage(
+      (p) => p.copyWith(
+        elements: p.elements.map((e) {
+          final target = targets[e.id];
+          if (target == null) return e;
+          final rounded = _roundMm(target);
+          return horizontal ? e.copyWith(x: rounded) : e.copyWith(y: rounded);
+        }).toList(),
+      ),
+    );
+  }
+
+  /// Matches width and/or height of all unlocked selected elements to the
+  /// primary (first-selected) element.
+  void matchSelectedSize({bool width = true, bool height = false}) {
+    if (!width && !height) return;
+    final reference = primarySelectedElement;
+    if (reference == null || _selectedIds.length < 2) return;
+    _updateActivePage(
+      (p) => p.copyWith(
+        elements: p.elements.map((e) {
+          if (!_selectedIds.contains(e.id) || e.locked || e.id == reference.id) {
+            return e;
+          }
+          var updated = e;
+          if (width) updated = updated.copyWith(width: reference.width);
+          if (height) updated = updated.copyWith(height: reference.height);
+          if (updated.type == ElementType.table) {
+            final colWidths = e.effectiveTableColWidthsMm();
+            final rowHeights = e.effectiveTableRowHeightsMm();
+            final wSum = colWidths.fold<double>(0, (a, b) => a + b);
+            final hSum = rowHeights.fold<double>(0, (a, b) => a + b);
+            updated = updated.copyWith(
+              tableColWidths: [
+                for (final w in colWidths)
+                  wSum <= 0 ? 1.0 : w / wSum * updated.width,
+              ],
+              tableRowHeights: [
+                for (final h in rowHeights)
+                  hSum <= 0 ? 1.0 : h / hSum * updated.height,
+              ],
+            );
+          }
+          return updated;
+        }).toList(),
+      ),
+    );
+  }
+
+  static double _roundMm(double value) => (value * 100).roundToDouble() / 100;
+
   // Page management
   void selectPage(int index) {
     if (index < 0 || index >= _document.pages.length) return;
+    if (_editingElementId != null || isEditingTableCell) stopEditingText();
     _activePageIndex = index;
     _selectedIds.clear();
     _editingElementId = null;
+    _clearTableCellState();
     notifyListeners();
   }
 
@@ -1056,30 +1530,82 @@ class DocumentController extends ChangeNotifier {
   }
 
   void duplicateActivePage() {
+    if (_editingElementId != null) stopEditingText();
     final src = activePage;
+    final groupRemap = <String, String>{};
     final clone = src.copyWith(
       id: _uuid.v4(),
-      name: '${src.name} (نسخة)',
-      elements: src.elements.map((e) => e.copyWith(id: _uuid.v4())).toList(),
+      name: 'صفحة منسوخة',
+      clearFlowSource: true,
+      flowSequence: 0,
+      elements: src.elements.map((e) {
+        final oldGroup = e.groupId;
+        final newGroup =
+            oldGroup == null ? null : groupRemap.putIfAbsent(oldGroup, _uuid.v4);
+        return e.copyWith(
+          id: _uuid.v4(),
+          locked: TextFlowEngine.isManagedFlowElement(e) &&
+                  e.metadata[TextFlowEngine.roleKey] == 'chrome'
+              ? e.locked
+              : false,
+          groupId: newGroup,
+          clearGroupId: oldGroup == null,
+          clearFieldKey: e.fieldKey == TextFlowEngine.continuationFieldKey,
+          metadata: Map<String, dynamic>.from(e.metadata)
+            ..remove(TextFlowEngine.managedKey)
+            ..remove(TextFlowEngine.sourceElementKey)
+            ..remove(TextFlowEngine.roleKey)
+            ..remove(TextFlowEngine.startKey)
+            ..remove(TextFlowEngine.endKey),
+        );
+      }).toList(),
     );
     final pages = List<DocPage>.from(_document.pages)
       ..insert(_activePageIndex + 1, clone);
     _commit(_document.copyWith(pages: pages));
-    _activePageIndex += 1;
+    _activePageIndex =
+        _document.pages.indexWhere((p) => p.id == clone.id);
     _selectedIds.clear();
     notifyListeners();
   }
 
   void deleteActivePage() {
     if (_document.pages.length <= 1) return;
-    final pages = List<DocPage>.from(_document.pages)
-      ..removeAt(_activePageIndex);
-    _commit(_document.copyWith(pages: pages));
-    if (_activePageIndex >= _document.pages.length) {
-      _activePageIndex = _document.pages.length - 1;
+    if (_editingElementId != null) stopEditingText();
+    var doc = _document;
+    final target = doc.pages[_activePageIndex];
+
+    if (target.flowSourcePageId != null) {
+      // Deleting an auto-flow continuation page removes its body slice from
+      // the source text and reflows the remaining pages.
+      for (final el in target.elements.where(TextFlowEngine.isFlowBodyChunk)) {
+        final merged = TextFlowEngine.mergeChunkEditIntoSource(
+          doc,
+          el.copyWith(text: ''),
+        );
+        if (merged != null) doc = merged;
+      }
+      final hasUserExtras =
+          target.elements.any((e) => !TextFlowEngine.isManagedFlowElement(e));
+      if (!hasUserExtras) {
+        _selectedIds.clear();
+        _commit(doc);
+        return;
+      }
     }
+
+    final removedIds = <String>{target.id};
+    if (target.flowSourcePageId == null) {
+      removedIds.addAll(
+        doc.pages
+            .where((p) => p.flowSourcePageId == target.id)
+            .map((p) => p.id),
+      );
+    }
+    final pages = doc.pages.where((p) => !removedIds.contains(p.id)).toList();
+    if (pages.isEmpty) return;
     _selectedIds.clear();
-    notifyListeners();
+    _commit(doc.copyWith(pages: pages));
   }
 
   void toggleActivePageOrientation() {
@@ -1171,5 +1697,130 @@ class DocumentController extends ChangeNotifier {
         el.y < 0 ||
         el.x + el.width > p.widthMm ||
         el.y + el.height > p.heightMm;
+  }
+
+  // ------------------------------------------------- Smart fields & phrases --
+
+  /// Applies semantic quick-fill values (and manual custom fields) in a single
+  /// undoable transaction, then re-paginates any overflowing body text.
+  void applySmartFields(
+    Map<SmartFieldId, String> values, {
+    Map<String, String>? manualFields,
+    String? targetElementId,
+    bool resolveManualTokens = true,
+  }) {
+    if (_editingElementId != null) stopEditingText();
+    if (isEditingTableCell) commitTableCellEdit();
+    final next = SmartFieldBinder.applyToDocument(
+      _document,
+      values: values,
+      manualFields: manualFields,
+      targetElementId: targetElementId,
+      resolveManualTokens: resolveManualTokens,
+    );
+    _commit(next);
+  }
+
+  /// Inserts a ready-made phrase either into a semantic field slot (greeting,
+  /// body, outro, closing, addressee, CC) or into a specific text element.
+  void insertPhrase(
+    PhraseItem phrase, {
+    SmartFieldId? targetField,
+    String? intoElementId,
+    bool append = true,
+  }) {
+    if (_editingElementId != null) stopEditingText();
+    final values = SmartFieldBinder.extractValues(_document);
+    final manual = SmartFieldBinder.extractManualFields(_document);
+    final resolved =
+        SmartFieldBinder.resolveTokens(phrase.text, values, manual);
+
+    if (intoElementId != null) {
+      DocElement? target;
+      for (final page in _document.pages) {
+        for (final el in page.elements) {
+          if (el.id == intoElementId && el.type == ElementType.text) {
+            target = el;
+          }
+        }
+      }
+      if (target != null && !target.locked) {
+        final existing = target.text;
+        final nextText = !append || existing.trim().isEmpty
+            ? resolved
+            : '$existing${existing.endsWith('\n') ? '' : '\n'}$resolved';
+        updateElement(target.copyWith(text: nextText));
+        return;
+      }
+    }
+
+    final slot = targetField ?? phrase.effectiveTargetField ?? SmartFieldId.body;
+    if (slot == SmartFieldId.body && append) {
+      final current = (values[slot] ?? '').trim();
+      values[slot] =
+          current.isEmpty ? resolved : '$current\n\n$resolved';
+    } else if (slot == SmartFieldId.cc && append) {
+      final current = (values[slot] ?? '').trim();
+      values[slot] = current.isEmpty ? resolved : '$current\n$resolved';
+    } else {
+      values[slot] = resolved;
+    }
+    applySmartFields(values, manualFields: manual);
+  }
+
+  // ------------------------------------------------------- Attachments -----
+
+  void updateAttachments(
+    List<DocAttachment> nextAttachments, {
+    bool syncSmartField = true,
+  }) {
+    var next = _document.copyWith(attachments: nextAttachments);
+    if (syncSmartField) {
+      final values = SmartFieldBinder.extractValues(next);
+      values[SmartFieldId.attachments] =
+          SmartFieldBinder.summarizeAttachments(next);
+      next = SmartFieldBinder.applyToDocument(next, values: values)
+          .copyWith(attachments: nextAttachments);
+    }
+    _commit(next);
+  }
+
+  // --------------------------------------------------------- Text flow -----
+
+  void setAutoTextFlow(bool enabled) {
+    if (_document.autoTextFlow == enabled) return;
+    if (_editingElementId != null) stopEditingText();
+    _commit(_document.copyWith(autoTextFlow: enabled));
+  }
+
+  void setShowPageNumbers(bool enabled) {
+    if (_document.showPageNumbers == enabled) return;
+    _commit(_document.copyWith(showPageNumbers: enabled));
+  }
+
+  void setPageNumberFormat(PageNumberFormat format) {
+    if (_document.pageNumberFormat == format) return;
+    _commit(_document.copyWith(pageNumberFormat: format));
+  }
+
+  /// Enables/disables automatic pagination on any text element.
+  void setElementFlowable(String id, bool flowable) {
+    final el = _elementById(id);
+    if (el == null || el.type != ElementType.text) return;
+    final meta = Map<String, dynamic>.from(el.metadata);
+    if (flowable) {
+      meta['flowable'] = true;
+      meta.remove('noFlow');
+    } else {
+      meta.remove('flowable');
+      if (el.fieldKey == 'body') meta['noFlow'] = true;
+    }
+    updateElement(el.copyWith(metadata: meta));
+  }
+
+  /// Re-runs pagination immediately (e.g. after changing page margins).
+  void reflowText() {
+    if (_editingElementId != null) stopEditingText();
+    _commit(_document, recordHistory: false);
   }
 }

@@ -354,6 +354,22 @@ class DocElement {
   double get tableFontSizeMm =>
       textStyle.fontSizeMm > 0 ? textStyle.fontSizeMm : 3.4;
 
+  /// Text actually painted inside this box on its page.
+  ///
+  /// A flowed body element on its source page always retains the **full** text
+  /// so shrinking fonts or deleting words pulls lines back from continuation
+  /// pages; only the `[flowCharStart, flowCharEnd)` prefix is painted there.
+  /// Continuation chunks already store their own exact slice in [text].
+  String get visibleText {
+    final t = text;
+    if (metadata['flowManaged'] == true) return t;
+    final end = (metadata['flowCharEnd'] as num?)?.toInt();
+    if (end == null) return t;
+    final start = (metadata['flowCharStart'] as num?)?.toInt() ?? 0;
+    if (start < 0 || end > t.length || start >= end) return t;
+    return t.substring(start, end);
+  }
+
   DocElement copyWith({
     String? id,
     String? name,
@@ -388,6 +404,7 @@ class DocElement {
     String? groupId,
     bool clearGroupId = false,
     String? fieldKey,
+    bool clearFieldKey = false,
     Map<String, dynamic>? metadata,
   }) {
     return DocElement(
@@ -422,7 +439,7 @@ class DocElement {
       tableRowHeights: tableRowHeights ?? this.tableRowHeights,
       cellPaddingMm: cellPaddingMm ?? this.cellPaddingMm,
       groupId: clearGroupId ? null : (groupId ?? this.groupId),
-      fieldKey: fieldKey ?? this.fieldKey,
+      fieldKey: clearFieldKey ? null : (fieldKey ?? this.fieldKey),
       metadata: metadata ?? this.metadata,
     );
   }
@@ -542,6 +559,13 @@ class DocPage {
   final double marginRightMm;
   final List<DocElement> elements;
 
+  /// Non-null on auto-generated text-flow continuation pages: points to the
+  /// originating page whose overflowing body produced this page.
+  final String? flowSourcePageId;
+
+  /// 0 on source/normal pages; 1..N on continuation pages of a flow chain.
+  final int flowSequence;
+
   const DocPage({
     required this.id,
     this.name = 'صفحة 1',
@@ -557,6 +581,8 @@ class DocPage {
     this.marginLeftMm = 12.0,
     this.marginRightMm = 12.0,
     this.elements = const [],
+    this.flowSourcePageId,
+    this.flowSequence = 0,
   });
 
   Color get backgroundColor => Color(backgroundColorValue);
@@ -584,6 +610,9 @@ class DocPage {
     double? marginLeftMm,
     double? marginRightMm,
     List<DocElement>? elements,
+    String? flowSourcePageId,
+    bool clearFlowSource = false,
+    int? flowSequence,
   }) {
     return DocPage(
       id: id ?? this.id,
@@ -602,6 +631,10 @@ class DocPage {
       marginLeftMm: marginLeftMm ?? this.marginLeftMm,
       marginRightMm: marginRightMm ?? this.marginRightMm,
       elements: elements ?? this.elements,
+      flowSourcePageId: clearFlowSource
+          ? null
+          : (flowSourcePageId ?? this.flowSourcePageId),
+      flowSequence: flowSequence ?? this.flowSequence,
     );
   }
 
@@ -620,6 +653,8 @@ class DocPage {
         'marginLeftMm': marginLeftMm,
         'marginRightMm': marginRightMm,
         'elements': elements.map((e) => e.toJson()).toList(),
+        'flowSourcePageId': flowSourcePageId,
+        'flowSequence': flowSequence,
       };
 
   factory DocPage.fromJson(Map<String, dynamic> json) {
@@ -642,7 +677,130 @@ class DocPage {
       elements: rawElements
           .map((e) => DocElement.fromJson(e as Map<String, dynamic>))
           .toList(),
+      flowSourcePageId: json['flowSourcePageId'] as String?,
+      flowSequence: (json['flowSequence'] as num?)?.toInt() ?? 0,
     );
+  }
+}
+
+/// A file attached to an official letter and archived inside the repository.
+///
+/// [storedName] is always a repository-relative POSIX path (e.g.
+/// `attachments/<docId>/<id>.pdf`) so backups restore cleanly across Android,
+/// Windows and Linux without carrying absolute paths from another device.
+class DocAttachment {
+  final String id;
+  final String name;
+  final String storedName;
+  final int sizeBytes;
+  final String extension;
+  final DateTime addedAt;
+  final String note;
+  final String? sha256;
+
+  const DocAttachment({
+    required this.id,
+    required this.name,
+    required this.storedName,
+    required this.sizeBytes,
+    required this.extension,
+    required this.addedAt,
+    this.note = '',
+    this.sha256,
+  });
+
+  bool get isImage {
+    const imageExts = {'.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'};
+    return imageExts.contains(extension.toLowerCase());
+  }
+
+  DocAttachment copyWith({
+    String? id,
+    String? name,
+    String? storedName,
+    int? sizeBytes,
+    String? extension,
+    DateTime? addedAt,
+    String? note,
+    String? sha256,
+  }) {
+    return DocAttachment(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      storedName: storedName ?? this.storedName,
+      sizeBytes: sizeBytes ?? this.sizeBytes,
+      extension: extension ?? this.extension,
+      addedAt: addedAt ?? this.addedAt,
+      note: note ?? this.note,
+      sha256: sha256 ?? this.sha256,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'storedName': storedName,
+        'sizeBytes': sizeBytes,
+        'extension': extension,
+        'addedAt': addedAt.toIso8601String(),
+        'note': note,
+        'sha256': sha256,
+      };
+
+  factory DocAttachment.fromJson(Map<String, dynamic> json) {
+    final rawName = json['name'] as String? ?? 'مرفق';
+    final ext = json['extension'] as String? ??
+        (rawName.contains('.')
+            ? '.${rawName.split('.').last.toLowerCase()}'
+            : '');
+    return DocAttachment(
+      id: json['id'] as String,
+      name: rawName,
+      storedName: json['storedName'] as String? ?? '',
+      sizeBytes: (json['sizeBytes'] as num?)?.toInt() ?? 0,
+      extension: ext.startsWith('.') || ext.isEmpty ? ext : '.$ext',
+      addedAt: DateTime.tryParse(json['addedAt'] as String? ?? '') ??
+          DateTime.now(),
+      note: json['note'] as String? ?? '',
+      sha256: json['sha256'] as String?,
+    );
+  }
+}
+
+/// Footer page-numbering styles common in Iraqi official correspondence.
+enum PageNumberFormat {
+  pageOfTotal,
+  numberOnly,
+  dashNumber,
+  slashArabic,
+  pageOfTotalArabic;
+
+  String get labelAr => switch (this) {
+        PageNumberFormat.pageOfTotal => 'صفحة 1 من 3',
+        PageNumberFormat.numberOnly => 'رقم الصفحة فقط (1)',
+        PageNumberFormat.dashNumber => 'بين شرطتين (- 1 -)',
+        PageNumberFormat.slashArabic => 'أرقام عربية (١ / ٣)',
+        PageNumberFormat.pageOfTotalArabic => 'صفحة ١ من ٣',
+      };
+
+  String format(int page, int total) {
+    final useArabic = this == PageNumberFormat.slashArabic ||
+        this == PageNumberFormat.pageOfTotalArabic;
+    const eastern = ['٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩'];
+    String num(int v) => useArabic
+        ? v.toString().split('').map((c) => eastern[int.parse(c)]).join()
+        : v.toString();
+    final p = num(page);
+    final t = num(total);
+    return switch (this) {
+      PageNumberFormat.pageOfTotal =>
+        total > 1 ? 'صفحة $p من $t' : 'صفحة $p',
+      PageNumberFormat.pageOfTotalArabic =>
+        total > 1 ? 'صفحة $p من $t' : 'صفحة $p',
+      PageNumberFormat.numberOnly => p,
+      PageNumberFormat.dashNumber => '- $p -',
+      PageNumberFormat.slashArabic => total > 1 ? '$p / $t' : p,
+    };
   }
 }
 
@@ -657,6 +815,19 @@ class OfficialDocument {
   final int exportDpi;
   final int jpegQuality;
   final Map<String, dynamic> metadata;
+
+  /// Files archived with this letter (managed by `AttachmentService`).
+  final List<DocAttachment> attachments;
+
+  /// Automatically paginate overflowing body text into continuation pages.
+  final bool autoTextFlow;
+
+  /// Draw `صفحة X من Y` in the bottom margin of every page on render/export.
+  final bool showPageNumbers;
+
+  /// Visual style of the automatic page-number footer.
+  final PageNumberFormat pageNumberFormat;
+
   /// Delivery mode preselected inside the export dialog.
   final ExportPlacement exportPlacement;
 
@@ -671,6 +842,10 @@ class OfficialDocument {
     this.exportDpi = 200,
     this.jpegQuality = 92,
     this.metadata = const {},
+    this.attachments = const [],
+    this.autoTextFlow = true,
+    this.showPageNumbers = false,
+    this.pageNumberFormat = PageNumberFormat.pageOfTotal,
     this.exportPlacement = ExportPlacement.saveAs,
   });
 
@@ -685,6 +860,10 @@ class OfficialDocument {
     int? exportDpi,
     int? jpegQuality,
     Map<String, dynamic>? metadata,
+    List<DocAttachment>? attachments,
+    bool? autoTextFlow,
+    bool? showPageNumbers,
+    PageNumberFormat? pageNumberFormat,
     ExportPlacement? exportPlacement,
   }) {
     return OfficialDocument(
@@ -698,12 +877,16 @@ class OfficialDocument {
       exportDpi: exportDpi ?? this.exportDpi,
       jpegQuality: jpegQuality ?? this.jpegQuality,
       metadata: metadata ?? this.metadata,
+      attachments: attachments ?? this.attachments,
+      autoTextFlow: autoTextFlow ?? this.autoTextFlow,
+      showPageNumbers: showPageNumbers ?? this.showPageNumbers,
+      pageNumberFormat: pageNumberFormat ?? this.pageNumberFormat,
       exportPlacement: exportPlacement ?? this.exportPlacement,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'schemaVersion': 1,
+        'schemaVersion': 2,
         'id': id,
         'name': name,
         'createdAt': createdAt.toIso8601String(),
@@ -714,11 +897,16 @@ class OfficialDocument {
         'exportDpi': exportDpi,
         'jpegQuality': jpegQuality,
         'metadata': metadata,
+        'attachments': attachments.map((a) => a.toJson()).toList(),
+        'autoTextFlow': autoTextFlow,
+        'showPageNumbers': showPageNumbers,
+        'pageNumberFormat': pageNumberFormat.name,
         'exportPlacement': exportPlacement.name,
       };
 
   factory OfficialDocument.fromJson(Map<String, dynamic> json) {
     final rawPages = json['pages'] as List<dynamic>? ?? const [];
+    final rawAttachments = json['attachments'] as List<dynamic>? ?? const [];
     return OfficialDocument(
       id: json['id'] as String,
       name: json['name'] as String? ?? 'كتاب رسمي بدون عنوان',
@@ -734,6 +922,15 @@ class OfficialDocument {
       exportDpi: json['exportDpi'] as int? ?? 200,
       jpegQuality: json['jpegQuality'] as int? ?? 92,
       metadata: (json['metadata'] as Map<String, dynamic>?) ?? const {},
+      attachments: rawAttachments
+          .map((a) => DocAttachment.fromJson(a as Map<String, dynamic>))
+          .toList(),
+      autoTextFlow: json['autoTextFlow'] as bool? ?? true,
+      showPageNumbers: json['showPageNumbers'] as bool? ?? false,
+      pageNumberFormat: PageNumberFormat.values.firstWhere(
+        (e) => e.name == json['pageNumberFormat'],
+        orElse: () => PageNumberFormat.pageOfTotal,
+      ),
       exportPlacement: ExportPlacement.values.firstWhere(
         (e) => e.name == json['exportPlacement'],
         orElse: () => ExportPlacement.saveAs,
@@ -906,6 +1103,24 @@ class AssetItem {
     this.isBundled = false,
     required this.createdAt,
   });
+
+  AssetItem copyWith({
+    String? id,
+    String? name,
+    String? category,
+    String? filePath,
+    bool? isBundled,
+    DateTime? createdAt,
+  }) {
+    return AssetItem(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      category: category ?? this.category,
+      filePath: filePath ?? this.filePath,
+      isBundled: isBundled ?? this.isBundled,
+      createdAt: createdAt ?? this.createdAt,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

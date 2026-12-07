@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../core/diagnostics_service.dart';
 import '../../core/theme.dart';
 import '../../domain/document_models.dart';
 import '../../engine/export/export_engine.dart';
@@ -58,31 +59,18 @@ class _ExportDialogState extends State<ExportDialog> {
 
     try {
       final page = widget.document.pages[widget.activePageIndex];
-      List<int>? indices =
+      final List<int>? indices =
           _allPages ? null : <int>[widget.activePageIndex];
-      if (_format != ExportFormat.pdf) {
-        indices = <int>[widget.activePageIndex];
-      }
 
-      late Uint8List bytes;
-      switch (_format) {
-        case ExportFormat.png:
-          bytes = await ExportEngine.exportPageToPngBytes(page, dpi: _dpi);
-          break;
-        case ExportFormat.jpeg:
-          bytes = await ExportEngine.exportPageToJpegBytes(
-            page,
-            dpi: _dpi,
-            quality: _jpegQuality,
-          );
-          break;
-        case ExportFormat.pdf:
-          bytes = await ExportEngine.exportDocumentToPdfBytes(
-            widget.document,
-            dpi: _dpi,
-            pageIndices: indices,
-          );
-          break;
+      final Uint8List bytes;
+      if (_format == ExportFormat.pdf) {
+        bytes = await ExportEngine.exportDocumentToPdfBytes(
+          widget.document,
+          dpi: _dpi,
+          pageIndices: indices,
+        );
+      } else {
+        bytes = await _exportSinglePageBytes(page);
       }
 
       if (!mounted) return;
@@ -123,7 +111,8 @@ class _ExportDialogState extends State<ExportDialog> {
                 ),
         ),
       );
-    } catch (e) {
+    } catch (e, stack) {
+      DiagnosticsService.instance.captureError('export', e, stack);
       if (!mounted) return;
       setState(() {
         _busy = false;
@@ -131,6 +120,32 @@ class _ExportDialogState extends State<ExportDialog> {
         _statusMessage = 'حدث خطأ أثناء التصدير: $e';
       });
     }
+  }
+
+  Future<Uint8List> _exportSinglePageBytes(DocPage page) {
+    final total = widget.document.pages.length;
+    final number = widget.activePageIndex + 1;
+    final numbered = widget.document.showPageNumbers;
+    final format = widget.document.pageNumberFormat;
+    if (_format == ExportFormat.jpeg) {
+      return ExportEngine.exportPageToJpegBytes(
+        page,
+        dpi: _dpi,
+        quality: _jpegQuality,
+        pageNumber: number,
+        totalPages: total,
+        showPageNumbers: numbered,
+        pageNumberFormat: format,
+      );
+    }
+    return ExportEngine.exportPageToPngBytes(
+      page,
+      dpi: _dpi,
+      pageNumber: number,
+      totalPages: total,
+      showPageNumbers: numbered,
+      pageNumberFormat: format,
+    );
   }
 
   /// Awaits [action] but keeps the dialog responsive and surfaces a clear
@@ -162,23 +177,15 @@ class _ExportDialogState extends State<ExportDialog> {
 
   /// Re-encodes the file bytes for the fallback path.
   Future<Uint8List> _rebuildBytes() async {
-    final page = widget.document.pages[widget.activePageIndex];
-    switch (_format) {
-      case ExportFormat.png:
-        return ExportEngine.exportPageToPngBytes(page, dpi: _dpi);
-      case ExportFormat.jpeg:
-        return ExportEngine.exportPageToJpegBytes(
-          page,
-          dpi: _dpi,
-          quality: _jpegQuality,
-        );
-      case ExportFormat.pdf:
-        return ExportEngine.exportDocumentToPdfBytes(
-          widget.document,
-          dpi: _dpi,
-          pageIndices: _allPages ? null : <int>[widget.activePageIndex],
-        );
+    if (_format == ExportFormat.pdf) {
+      return ExportEngine.exportDocumentToPdfBytes(
+        widget.document,
+        dpi: _dpi,
+        pageIndices: _allPages ? null : <int>[widget.activePageIndex],
+      );
     }
+    final page = widget.document.pages[widget.activePageIndex];
+    return _exportSinglePageBytes(page);
   }
 
   Future<void> _performPrint() async {

@@ -6,11 +6,17 @@ import '../../engine/rendering/document_renderer.dart';
 class DocumentPreviewWidget extends StatelessWidget {
   final DocPage page;
   final double? maxWidth;
+  final bool showPageNumbers;
+  final int totalPages;
+  final PageNumberFormat pageNumberFormat;
 
   const DocumentPreviewWidget({
     super.key,
     required this.page,
     this.maxWidth,
+    this.showPageNumbers = false,
+    this.totalPages = 1,
+    this.pageNumberFormat = PageNumberFormat.pageOfTotal,
   });
 
   @override
@@ -51,6 +57,10 @@ class DocumentPreviewWidget extends StatelessWidget {
                 page: page,
                 pxPerMm: pxPerMm,
                 includeEditorGuides: false,
+                showPageNumbers: showPageNumbers,
+                pageNumber: page.pageNumber,
+                totalPages: totalPages,
+                pageNumberFormat: pageNumberFormat,
                 repaint: DocumentRenderer.cacheRevision,
               ),
             ),

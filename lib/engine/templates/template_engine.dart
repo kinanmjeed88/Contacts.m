@@ -106,6 +106,7 @@ class TemplateEngine {
       updatedAt: now,
       templateId: template.id,
       pages: clonedPages,
+      attachments: const [],
     );
   }
 
