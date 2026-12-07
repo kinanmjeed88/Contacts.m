@@ -628,6 +628,12 @@ class _EditorScreenState extends State<EditorScreen> {
 
   void _onMoreAction(String action) {
     switch (action) {
+      case 'save_template':
+        unawaited(_saveAsTemplate());
+      case 'layers':
+        _showLayersSheet();
+      case 'toggle_focus':
+        _controller.toggleFocusMode();
       case 'search':
         unawaited(_openGlobalSearch());
       case 'backup':
@@ -901,28 +907,32 @@ class _EditorScreenState extends State<EditorScreen> {
                           tooltip: 'حفظ المشروع (Ctrl+S)',
                           onPressed: _saveNow,
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.bookmark_add_outlined),
-                          tooltip: 'حفظ كقالب',
-                          onPressed: _saveAsTemplate,
-                        ),
-                        // Requirement 6: layers are a single fixed, always-visible button.
-                        IconButton(
-                          icon: const Icon(Icons.layers_outlined),
-                          tooltip: 'الطبقات',
-                          onPressed: _showLayersSheet,
-                        ),
-                        // Requirement 5: properties are directly reachable from the top bar.
+                        if (MediaQuery.sizeOf(context).width >= 900) ...[
+                          IconButton(
+                            icon: const Icon(Icons.bookmark_add_outlined),
+                            tooltip: 'حفظ كقالب',
+                            onPressed: _saveAsTemplate,
+                          ),
+                          // Wide bars keep a dedicated layers shortcut; narrow
+                          // bars expose it inside the overflow menu instead.
+                          IconButton(
+                            icon: const Icon(Icons.layers_outlined),
+                            tooltip: 'الطبقات',
+                            onPressed: _showLayersSheet,
+                          ),
+                        ],
+                        // Properties remain directly reachable at every width.
                         IconButton(
                           icon: const Icon(Icons.tune),
                           tooltip: 'الخصائص والطبقات',
                           onPressed: () => _showInspector(context, initialTab: 0),
                         ),
-                        IconButton(
-                          icon: const Icon(Icons.center_focus_strong_outlined),
-                          tooltip: 'وضع التركيز (F11)',
-                          onPressed: _controller.toggleFocusMode,
-                        ),
+                        if (MediaQuery.sizeOf(context).width >= 900)
+                          IconButton(
+                            icon: const Icon(Icons.center_focus_strong_outlined),
+                            tooltip: 'وضع التركيز (F11)',
+                            onPressed: _controller.toggleFocusMode,
+                          ),
                         IconButton(
                           icon: const Icon(Icons.file_download_outlined),
                           tooltip: 'تصدير / طباعة (Ctrl+E)',
@@ -933,6 +943,38 @@ class _EditorScreenState extends State<EditorScreen> {
                           icon: const Icon(Icons.more_vert),
                           onSelected: _onMoreAction,
                           itemBuilder: (_) => [
+                            if (MediaQuery.sizeOf(context).width < 900) ...[
+                              const PopupMenuItem(
+                                value: 'save_template',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.bookmark_add_outlined),
+                                  title: Text('حفظ كقالب'),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'layers',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(Icons.layers_outlined),
+                                  title: Text('الطبقات'),
+                                ),
+                              ),
+                              const PopupMenuItem(
+                                value: 'toggle_focus',
+                                child: ListTile(
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: Icon(
+                                    Icons.center_focus_strong_outlined,
+                                  ),
+                                  title: Text('وضع التركيز (F11)'),
+                                ),
+                              ),
+                              const PopupMenuDivider(),
+                            ],
                             const PopupMenuItem(
                               value: 'search',
                               child: ListTile(

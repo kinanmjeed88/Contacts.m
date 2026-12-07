@@ -19,6 +19,7 @@ import 'package:kutub_studio/presentation/widgets/global_search_palette.dart';
 import 'package:kutub_studio/presentation/widgets/multi_selection_toolbar.dart';
 import 'package:kutub_studio/presentation/widgets/phrase_bank_sheet.dart';
 import 'package:kutub_studio/presentation/widgets/smart_fields_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 OfficialDocument _docWithElements(List<DocElement> elements) {
   final now = DateTime(2026, 12, 5);
@@ -69,6 +70,8 @@ Widget _host(Widget child) => MaterialApp(
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  SharedPreferences.setMockInitialValues(<String, Object>{});
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('DocumentController multi-selection, alignment & clipboard', () {
@@ -304,6 +307,9 @@ void main() {
         )),
       );
       await tester.tap(find.text('افتح التعبئة'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
       await pumpFrames(tester, 4);
 
       final subjectFinder = find.byKey(const ValueKey('smart-field-subject'));
@@ -326,7 +332,10 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpFrames(tester, 3);
-      await tester.runAsync(() => temp!.delete(recursive: true));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await temp!.delete(recursive: true);
+      });
     });
 
     testWidgets('PhraseBankSheet searches diacritic-free and inserts custom',
@@ -337,16 +346,18 @@ void main() {
         () => Directory.systemTemp.createTemp('kutub_pb_'),
       );
       final repo = ProjectRepository(overrideRootDir: temp);
-      await repo.saveCustomPhrases([
-        const PhraseItem(
-          id: 'custom-1',
-          category: PhraseCategory.custom,
-          title: 'مخاطبة عاجلة',
-          text: 'يُرجى تَنْفِيذُ الطلب بصورة عاجلة جداً.',
-          isCustom: true,
-          targetField: SmartFieldId.body,
-        ),
-      ]);
+      await tester.runAsync(
+        () => repo.saveCustomPhrases([
+          const PhraseItem(
+            id: 'custom-1',
+            category: PhraseCategory.custom,
+            title: 'مخاطبة عاجلة',
+            text: 'يُرجى تَنْفِيذُ الطلب بصورة عاجلة جداً.',
+            isCustom: true,
+            targetField: SmartFieldId.body,
+          ),
+        ]),
+      );
       final ctrl = DocumentController(TemplateEngine.createBlankDocument());
 
       await tester.pumpWidget(
@@ -389,7 +400,10 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpFrames(tester, 3);
-      await tester.runAsync(() => temp!.delete(recursive: true));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await temp!.delete(recursive: true);
+      });
     });
 
     testWidgets('GlobalSearchPalette navigates results with keyboard',
@@ -534,7 +548,10 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await pumpFrames(tester, 4);
-      await tester.runAsync(() => temp!.delete(recursive: true));
+      await tester.runAsync(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        await temp!.delete(recursive: true);
+      });
     });
   });
 }

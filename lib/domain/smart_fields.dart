@@ -225,8 +225,11 @@ class SmartFieldBinder {
     }
 
     for (final page in doc.pages) {
-      if (page.flowSourcePageId != null) continue;
+      final isContinuation = page.flowSourcePageId != null;
       for (final el in page.elements) {
+        // Source pages own body & chrome; flowed letters keep their editable
+        // closing / signature / CC copies on the final continuation page.
+        if (isContinuation && !_isRelocatedTail(el)) continue;
         final key = el.fieldKey;
         final text = el.text;
         if (key == null) continue;
@@ -237,6 +240,9 @@ class SmartFieldBinder {
     result.putIfAbsent(SmartFieldId.date, () => formatDate(DateTime.now()));
     return result;
   }
+
+  static bool _isRelocatedTail(DocElement el) =>
+      el.metadata['flowManaged'] == true && el.metadata['flowRole'] == 'tail';
 
   static Map<String, String> extractManualFields(OfficialDocument doc) {
     final raw = doc.metadata[manualMetadataKey];
@@ -508,13 +514,22 @@ class SmartFieldBinder {
         return g.isEmpty ? original : g;
 
       case 'body':
+        final touchesBody = values.containsKey(SmartFieldId.body) ||
+            values.containsKey(SmartFieldId.greeting) ||
+            values.containsKey(SmartFieldId.bodyOutro);
+        if (!touchesBody) return original;
         final body = val(SmartFieldId.body);
         final parsed = splitBody(original);
-        final greeting = values.containsKey(SmartFieldId.greeting)
-            ? val(SmartFieldId.greeting)
-            : (parsed.greeting ?? defaultGreeting);
-        final outro = values.containsKey(SmartFieldId.bodyOutro)
-            ? val(SmartFieldId.bodyOutro)
+        final explicitGreeting = val(SmartFieldId.greeting);
+        final greeting = explicitGreeting.isNotEmpty
+            ? explicitGreeting
+            : (parsed.greeting ??
+                (original.trim().isEmpty && body.isNotEmpty
+                    ? defaultGreeting
+                    : ''));
+        final explicitOutro = val(SmartFieldId.bodyOutro);
+        final outro = explicitOutro.isNotEmpty
+            ? explicitOutro
             : (parsed.outro ?? '');
         final parts = <String>[
           if (greeting.isNotEmpty) greeting,
@@ -634,29 +649,33 @@ class SmartFieldBinder {
     };
 
     final pages = doc.pages.map((page) {
-      if (page.flowSourcePageId != null) return page;
+      final isContinuation = page.flowSourcePageId != null;
+      var pageChanged = false;
       final elements = page.elements.map((el) {
         if (targetElementId != null && el.id != targetElementId) return el;
+        if (el.type != ElementType.text) return el;
+        // Managed body chunks & mirrored chrome are regenerated from their
+        // source page; relocated tail elements stay editable on the last page.
+        if (isContinuation &&
+            el.metadata['flowManaged'] == true &&
+            !_isRelocatedTail(el)) {
+          return el;
+        }
         final currentText = el.text;
         var nextText = currentText;
-        if (targetElementId != null) {
-          final def = definitionForKey(el.fieldKey);
-          if (def != null) {
-            nextText = composeElementText(el, values);
-          } else if (resolveManualTokens) {
-            nextText = resolveTokens(currentText, values, manual);
-          }
-        } else {
-          if (el.fieldKey != null && definitionForKey(el.fieldKey) != null) {
-            nextText = composeElementText(el, values);
-          }
-          if (resolveManualTokens && el.fieldKey == null) {
-            nextText = resolveTokens(nextText, values, manual);
-          }
+        final hasBinding =
+            el.fieldKey != null && definitionForKey(el.fieldKey) != null;
+        if (hasBinding) {
+          nextText = composeElementText(el, values);
         }
-        return nextText == currentText ? el : el.copyWith(text: nextText);
+        if (resolveManualTokens && nextText.contains('{{')) {
+          nextText = resolveTokens(nextText, values, manual);
+        }
+        if (nextText == currentText) return el;
+        pageChanged = true;
+        return el.copyWith(text: nextText);
       }).toList();
-      return page.copyWith(elements: elements);
+      return pageChanged ? page.copyWith(elements: elements) : page;
     }).toList();
 
     return doc.copyWith(

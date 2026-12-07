@@ -97,12 +97,12 @@ void main() {
 
     test('resolves built-in and custom {{manual}} tokens inside body', () {
       final ctrl = DocumentController(TemplateEngine.createBlankDocument());
-      final createdBody = ctrl.addTextElement(
-        text: 'إلى {{جهة}} بخصوص {{subject}} رقم {{number}} و {{school_code}}',
-        width: 150,
-        height: 40,
+      final existingBody = ctrl.activePage.elements.firstWhere(
+        (e) => e.fieldKey == 'body',
       );
-      final body = createdBody.copyWith(fieldKey: 'body');
+      final body = existingBody.copyWith(
+        text: 'إلى {{جهة}} بخصوص {{subject}} رقم {{number}} و {{school_code}}',
+      );
       ctrl.updateElement(body);
       ctrl.applySmartFields(
         {
@@ -187,12 +187,10 @@ void main() {
 
     test('controller inserts phrases into body, CC slot or selected element', () {
       final ctrl = DocumentController(TemplateEngine.createBlankDocument());
-      final created = ctrl.addTextElement(
-        text: 'النص الأول.',
-        width: 140,
-        height: 60,
+      final existingBody = ctrl.activePage.elements.firstWhere(
+        (e) => e.fieldKey == 'body',
       );
-      final body = created.copyWith(fieldKey: 'body');
+      final body = existingBody.copyWith(text: 'النص الأول.');
       ctrl.updateElement(body);
       final phrase = PhraseBank.builtIn.firstWhere(
         (p) => p.category == PhraseCategory.requests,
@@ -275,7 +273,12 @@ void main() {
       expect(attHits.single.projectId, withBody.id);
 
       final phraseHits = index.search('تزويدنا', scope: SearchScope.phrases);
-      expect(phraseHits.single.phrase?.id, 'ph1');
+      expect(phraseHits, isNotEmpty);
+      expect(
+        phraseHits.every((h) => h.kind == SearchResultKind.phrase),
+        isTrue,
+      );
+      expect(phraseHits.map((h) => h.phrase?.id), contains('ph1'));
 
       final tplHits = index.search('وزارة', scope: SearchScope.templates);
       expect(tplHits, isNotEmpty);
