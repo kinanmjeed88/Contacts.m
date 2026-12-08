@@ -1065,17 +1065,48 @@ class DocumentController extends ChangeNotifier {
   }
 
   void moveSelectedBy(double dxMm, double dyMm, {bool recordHistory = false}) {
-    if (_selectedIds.isEmpty) return;
+    moveElementsBy(_selectedIds, dxMm, dyMm, recordHistory: recordHistory);
+  }
+
+  /// Live drag of the current selection (no flow reconciliation mid-gesture).
+  void dragSelectedBy(double dxMm, double dyMm) =>
+      dragElementsBy(_selectedIds, dxMm, dyMm);
+
+  /// Moves exactly [ids] (locked elements excluded) without consulting the
+  /// live selection. Live drags capture the set once at drag start and keep
+  /// using it for the whole gesture, so a selection change mid-drag — e.g. a
+  /// marquee finishing over neighbouring elements — can never drag them too.
+  void moveElementsBy(
+    Iterable<String> ids,
+    double dxMm,
+    double dyMm, {
+    bool recordHistory = false,
+    bool reconcileFlow = true,
+  }) {
+    final targets = ids.toSet();
+    if (targets.isEmpty) return;
     _updateActivePage(
       (page) => page.copyWith(
         elements: page.elements.map((e) {
-          if (!_selectedIds.contains(e.id) || e.locked) return e;
+          if (!targets.contains(e.id) || e.locked) return e;
           return e.copyWith(x: e.x + dxMm, y: e.y + dyMm);
         }).toList(),
       ),
       recordHistory: recordHistory,
+      reconcileFlow: reconcileFlow,
     );
   }
+
+  /// Live geometry update used by canvas drags.
+  ///
+  /// Text-flow reconciliation is deliberately skipped here: it classifies
+  /// elements as the page "tail" by comparing their `y` with the flowed body's
+  /// bottom edge and physically relocates them to the last continuation page.
+  /// Running it on every pointer delta made elements jump between pages — and
+  /// dragged neighbouring elements along — while the finger crossed other
+  /// elements. The drag finishes with a single [reflowText] call instead.
+  void dragElementsBy(Iterable<String> ids, double dxMm, double dyMm) =>
+      moveElementsBy(ids, dxMm, dyMm, reconcileFlow: false);
 
   /// Live/committed edit of the **visible page slice** of a text element.
   ///

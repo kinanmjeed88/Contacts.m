@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -311,6 +312,186 @@ void main() {
       // A sub-18 px drag keeps DoubleTapGestureRecognizer's 300 ms window
       // alive; let it expire before the test harness checks for timers.
       await tester.pump(const Duration(milliseconds: 350));
+    });
+
+    testWidgets(
+        'dragging one element never drags other elements it passes over',
+        (tester) async {
+      // Regression: the transparent element hit box let the empty-paper
+      // marquee listener underneath receive the same pointer-down, so dragging
+      // an element also rubber-band-selected every element the finger crossed
+      // and dragged them along. Only the pressed element may move.
+      final ctrl = DocumentController(TemplateEngine.createBlankDocument());
+      final dragged = ctrl.addTextElement(
+        text: 'عنصر يُسحب',
+        x: 40,
+        y: 60,
+        width: 70,
+        height: 18,
+      );
+      final neighbour = ctrl.addTextElement(
+        text: 'عنصر مجاور',
+        x: 40,
+        y: 130,
+        width: 70,
+        height: 18,
+      );
+      final neighbourStart = Offset(neighbour.x, neighbour.y);
+
+      tester.view.physicalSize = const Size(1000, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(body: EditorCanvas(controller: ctrl)),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump();
+
+      // The canvas auto-fits the A4 sheet, so drive the gesture in page-mm
+      // space through the live transform instead of guessing screen pixels.
+      final painterFinder = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is DocumentPagePainter,
+      );
+      final paperBox = tester.renderObject<RenderBox>(painterFinder);
+      Offset atMm(double xMm, double yMm) => paperBox.localToGlobal(
+            Offset(xMm * paperBox.size.width / ctrl.activePage.widthMm,
+                yMm * paperBox.size.height / ctrl.activePage.heightMm),
+          );
+
+      ctrl.selectElement(dragged.id);
+      await tester.pump();
+
+      // Press the dragged element's centre and sweep straight down across the
+      // neighbour (which sits 52 mm lower).
+      final gesture = await tester.startGesture(
+        atMm(75, 69),
+        kind: PointerDeviceKind.mouse,
+        buttons: kPrimaryMouseButton,
+      );
+      await tester.pump();
+      await gesture.moveTo(atMm(75, 150));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      final moved = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == dragged.id,
+      );
+      final neighbourAfter = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == neighbour.id,
+      );
+      expect(
+        moved.y,
+        greaterThan(dragged.y + 30),
+        reason: 'The element under the finger must follow the drag',
+      );
+      expect(
+        Offset(neighbourAfter.x, neighbourAfter.y),
+        neighbourStart,
+        reason: 'Elements crossed by the dragged one must stay exactly put',
+      );
+      expect(
+        ctrl.selectedIds,
+        {dragged.id},
+        reason: 'A drag must not marquee-select the elements it passes',
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'live drag never re-flows text or relocates elements to other pages',
+        (tester) async {
+      // Regression: every pointer delta used to run TextFlowEngine.reconcile,
+      // which classifies elements below the flowed body as its "tail" and moves
+      // them onto the last continuation page. Crossing other elements while
+      // dragging therefore shuffled them between pages mid-gesture.
+      final ctrl = DocumentController(TemplateEngine.createBlankDocument());
+      final bodyText =
+          List.filled(60, 'سطر من متن الكتاب الرسمي الطويل. ').join();
+      final body = ctrl.addTextElement(
+        text: bodyText,
+        x: 20,
+        y: 60,
+        width: 170,
+        height: 40,
+      );
+      ctrl.setElementFlowable(body.id, true);
+      final footerLike = ctrl.addTextElement(
+        text: 'توقيع وختم',
+        x: 20,
+        y: 200,
+        width: 70,
+        height: 14,
+      );
+
+      final pagesBefore = ctrl.document.pages.length;
+      final footerBefore = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == footerLike.id,
+      );
+
+      // Dragging the body upwards changes the body bottom edge on every frame;
+      // without the fix the element below it is repeatedly re-classified as the
+      // flow tail and relocated to another page.
+      final pagesSeen = <int>{};
+      for (var i = 1; i <= 10; i++) {
+        ctrl.dragElementsBy([body.id], 0, -1.5);
+        pagesSeen.add(ctrl.document.pages.length);
+      }
+
+      expect(
+        pagesSeen,
+        {pagesBefore},
+        reason: 'A live drag must not create or remove pages',
+      );
+      final footerAfterDrag = ctrl.document.pages
+          .expand((p) => p.elements)
+          .firstWhere((e) => e.id == footerLike.id);
+      expect(footerAfterDrag.y, footerBefore.y);
+      expect(footerAfterDrag.x, footerBefore.x);
+
+      // The gesture finishes with a single reconciliation pass.
+      ctrl.reflowText();
+      expect(ctrl.document.pages.length, pagesBefore);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('live drag moves only the elements captured at drag start', () {
+      final ctrl = DocumentController(TemplateEngine.createBlankDocument());
+      final first = ctrl.addTextElement(text: 'الأول', x: 20, y: 40);
+      final second = ctrl.addTextElement(text: 'الثاني', x: 20, y: 80);
+      final third = ctrl.addTextElement(text: 'الثالث', x: 20, y: 120);
+      final secondStart = Offset(second.x, second.y);
+      final thirdStart = Offset(third.x, third.y);
+
+      ctrl.selectElement(first.id);
+      ctrl.recordSnapshotForDragStart();
+      // Mid-gesture selection changes (stray marquee, group sync…) must not
+      // recruit more elements into the drag.
+      ctrl.selectElement(second.id);
+      ctrl.dragElementsBy([first.id], 10, 5);
+
+      final moved = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == first.id,
+      );
+      final secondAfter = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == second.id,
+      );
+      final thirdAfter = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == third.id,
+      );
+      expect(moved.x, 30);
+      expect(moved.y, 45);
+      expect(Offset(secondAfter.x, secondAfter.y), secondStart);
+      expect(Offset(thirdAfter.x, thirdAfter.y), thirdStart);
     });
 
     testWidgets('first rail button activates Select tool and hand pans',
