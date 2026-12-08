@@ -83,8 +83,13 @@ class DocTextStyle {
   final double lineHeight;
   final double letterSpacing;
 
+  /// Default font for *new* document text. Matches the first entry of
+  /// [AppConstants.availableFonts] so the editor dropdown, the formatting
+  /// toolbar and freshly created elements all agree on the same family.
+  static const String defaultFontFamily = 'IBMPlexSansArabic';
+
   const DocTextStyle({
-    this.fontFamily = 'IBMPlexSansArabic',
+    this.fontFamily = defaultFontFamily,
     this.fontSizeMm = 4.5,
     this.bold = false,
     this.italic = false,

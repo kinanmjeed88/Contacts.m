@@ -487,12 +487,43 @@ void main() {
       expect(find.byKey(const ValueKey('coin-sun')), findsOneWidget);
       expect(find.byKey(const ValueKey('coin-moon')), findsNothing);
 
+      // The day/night switch stays compact: the coin is never 44px any more.
+      final coin = tester.getSize(find.byKey(const ValueKey('coin-sun')));
+      expect(coin.width, lessThanOrEqualTo(40));
+
       await tester.tap(find.byKey(const ValueKey('flip-coin-theme-switch')));
       await tester.pump();
 
       expect(controller.isDarkMode, isTrue);
       expect(find.byKey(const ValueKey('coin-moon')), findsOneWidget);
       expect(find.byKey(const ValueKey('coin-sun')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('default coin diameter fits the compact app-bar plate',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              appBar: AppBar(
+                actions: [
+                  FlipCoinThemeSwitch(controller: ThemeController.instance),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final plate = tester.getSize(
+        find.byKey(const ValueKey('flip-coin-theme-switch')),
+      );
+      // 30px coin + 2 * 2px plate = 34px — well under the 44px AppBar slot,
+      // i.e. the switch now takes about half its previous footprint.
+      expect(plate.width, lessThanOrEqualTo(36));
+      expect(plate.height, lessThanOrEqualTo(36));
       expect(tester.takeException(), isNull);
     });
   });

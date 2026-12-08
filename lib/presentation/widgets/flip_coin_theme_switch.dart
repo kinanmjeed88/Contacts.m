@@ -25,7 +25,9 @@ import '../../core/theme_controller.dart';
 /// * the coin is a real accessible button: focusable (Tab), activated by
 ///   Enter/Space, with a visible focus ring and Arabic semantic label;
 /// * reduced-motion users get an instant state swap instead of the toss;
-/// * the layout is a `size + 10` logical-pixel plate so it fits any `AppBar`.
+/// * the layout is a `size + 2 * plateInset` logical-pixel plate so it fits any
+///   `AppBar`; the default coin diameter is a compact 30px (34px plate) so the
+///   switch sits quietly next to the standard 48px icon buttons.
 class FlipCoinThemeSwitch extends StatefulWidget {
   final ThemeController controller;
   final double size;
@@ -34,13 +36,13 @@ class FlipCoinThemeSwitch extends StatefulWidget {
   const FlipCoinThemeSwitch({
     super.key,
     required this.controller,
-    this.size = 44,
+    this.size = 30,
     this.showLabel = false,
   });
 
   /// The [size] value is the coin diameter; the surrounding plate is a little
   /// larger so it reads as a button against the navy app bar.
-  static const double plateInset = 5;
+  static const double plateInset = 2;
 
   @override
   State<FlipCoinThemeSwitch> createState() => _FlipCoinThemeSwitchState();
@@ -187,6 +189,8 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                   clipBehavior: Clip.none,
                   alignment: Alignment.center,
                   children: [
+                    // Compact visual plate (roughly half the previous 54px
+                    // circle) that still reads as a button against the bar.
                     Positioned.fill(
                       child: DecoratedBox(
                         decoration: BoxDecoration(
@@ -205,7 +209,7 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                             shape: BoxShape.circle,
                             border: Border.all(
                               color: const Color(0xFFFFD79A),
-                              width: 3,
+                              width: 2,
                             ),
                           ),
                         ),
@@ -222,32 +226,32 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                           transform: Matrix4.identity()
                             ..rotateY(showSun ? 0.0 : math.pi),
                           child: Container(
-                          key: ValueKey(showSun ? 'coin-sun' : 'coin-moon'),
-                          width: diameter,
-                          height: diameter,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: showSun
-                                  ? [sunColor, _shade(sunColor)]
-                                  : [moonColor, _shade(moonColor, 0.28)],
-                            ),
-                            border: Border.all(
-                              color: Colors.black.withValues(alpha: 0.08),
-                              width: diameter * 0.07,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(
-                                  alpha: 0.18 * flipAmount,
-                                ),
-                                blurRadius: 8,
-                                offset: const Offset(0, 3),
+                            key: ValueKey(showSun ? 'coin-sun' : 'coin-moon'),
+                            width: diameter,
+                            height: diameter,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: showSun
+                                    ? [sunColor, _shade(sunColor)]
+                                    : [moonColor, _shade(moonColor, 0.28)],
                               ),
-                            ],
-                          ),
+                              border: Border.all(
+                                color: Colors.black.withValues(alpha: 0.08),
+                                width: (diameter * 0.07).clamp(1.0, 3.0),
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(
+                                    alpha: 0.18 * flipAmount,
+                                  ),
+                                  blurRadius: 6,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
                             child: CustomPaint(
                               painter: showSun
                                   ? const _SunFacePainter()
@@ -267,7 +271,7 @@ class _FlipCoinThemeSwitchState extends State<FlipCoinThemeSwitch>
                             scaleX: shadowScale,
                             child: Container(
                               width: diameter * 0.55,
-                              height: 2.5,
+                              height: 2,
                               decoration: BoxDecoration(
                                 color: Colors.black.withValues(alpha: 0.28),
                                 borderRadius: BorderRadius.circular(diameter),
