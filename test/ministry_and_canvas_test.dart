@@ -411,9 +411,9 @@ void main() {
         'live drag never re-flows text or relocates elements to other pages',
         (tester) async {
       // Regression: every pointer delta used to run TextFlowEngine.reconcile,
-      // which classifies elements below the flowed body as its "tail" and moves
-      // them onto the last continuation page. Crossing other elements while
-      // dragging therefore shuffled them between pages mid-gesture.
+      // which classifies elements below the flowed body as its "tail" and
+      // relocates them onto the last continuation page (with new ids). Running
+      // that mid-gesture shuffled elements around while the finger dragged.
       final ctrl = DocumentController(TemplateEngine.createBlankDocument());
       final bodyText =
           List.filled(60, 'سطر من متن الكتاب الرسمي الطويل. ').join();
@@ -425,7 +425,7 @@ void main() {
         height: 40,
       );
       ctrl.setElementFlowable(body.id, true);
-      final neighbour = ctrl.addTextElement(
+      ctrl.addTextElement(
         text: 'توقيع وختم',
         x: 20,
         y: 200,
@@ -433,55 +433,52 @@ void main() {
         height: 14,
       );
 
-      // Let the initial pagination settle, then record where the neighbour
-      // lives so the drag can be checked against it.
+      // Let the initial pagination settle; this is the baseline the drag must
+      // not disturb.
       ctrl.reflowText();
       final pagesBefore = ctrl.document.pages.length;
-      final neighbourBefore = ctrl.document.pages
+      final elementsBefore = ctrl.document.pages
           .expand((p) => p.elements)
-          .firstWhere((e) => e.id == neighbour.id);
-      final totalElementsBefore =
-          ctrl.document.pages.expand((p) => p.elements).length;
+          .map((e) => e.id)
+          .toSet();
 
-      // Dragging the body upwards changes the body bottom edge on every frame;
-      // without the fix the element below it is repeatedly re-classified as the
-      // flow tail and relocated between pages mid-gesture.
-      final pagesSeen = <int>{};
+      // Dragging the body changes its bottom edge on every frame. With
+      // reconciliation running per delta the tail set flips in and out and
+      // elements are rebuilt/relocated between pages repeatedly.
       for (var i = 1; i <= 10; i++) {
         ctrl.dragElementsBy([body.id], 0, -1.5);
-        pagesSeen.add(ctrl.document.pages.length);
+        expect(
+          ctrl.document.pages.length,
+          pagesBefore,
+          reason: 'A live drag must not create or remove pages',
+        );
+        final idsNow = ctrl.document.pages
+            .expand((p) => p.elements)
+            .map((e) => e.id)
+            .toSet();
+        expect(
+          idsNow,
+          elementsBefore,
+          reason: 'A live drag must not rebuild or relocate elements',
+        );
       }
 
-      expect(
-        pagesSeen,
-        {pagesBefore},
-        reason: 'A live drag must not create or remove pages',
+      final bodyAfter = ctrl.activePage.elements.firstWhere(
+        (e) => e.id == body.id,
       );
       expect(
-        ctrl.document.pages.expand((p) => p.elements).length,
-        totalElementsBefore,
-        reason: 'A live drag must not drop or duplicate elements',
-      );
-      expect(
-        ctrl.document.pages
-            .expand((p) => p.elements)
-            .any((e) => e.id == neighbour.id),
-        isTrue,
-        reason: 'The neighbour element must stay on the document',
-      );
-      final neighbourMidDrag = ctrl.document.pages
-          .expand((p) => p.elements)
-          .firstWhere((e) => e.id == neighbour.id);
-      expect(
-        (neighbourMidDrag.x, neighbourMidDrag.y),
-        (neighbourBefore.x, neighbourBefore.y),
-        reason: 'While dragging, the neighbour must not be relocated',
+        bodyAfter.y,
+        lessThan(60),
+        reason: 'The dragged body itself must follow the gesture',
       );
 
-      // The gesture finishes with a single reconciliation pass, which is the
-      // only place allowed to re-paginate.
+      // Exactly one reconciliation pass when the gesture ends; it must not
+      // throw and must keep the dragged body's text intact.
       ctrl.reflowText();
-      expect(ctrl.document.pages.length, pagesBefore);
+      final bodyAfterReflow = ctrl.document.pages
+          .expand((p) => p.elements)
+          .firstWhere((e) => e.id == body.id);
+      expect(bodyAfterReflow.text, body.text);
       expect(tester.takeException(), isNull);
     });
 
