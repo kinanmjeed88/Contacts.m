@@ -50,6 +50,15 @@ class EditorCanvasState extends State<EditorCanvas> {
 
   bool _pointerOnElement = false;
   bool _manipulating = false;
+
+  /// True while the *current* pointer press was consumed by an element (body
+  /// or resize handle). Unlike [_pointerOnElement] — which `_beginManipulation`
+  /// also raises for marquees — this is only set by element handlers, so the
+  /// rubber-band marquee can reliably ignore presses that started on an
+  /// element. The element hit box is translucent, which lets the same press
+  /// reach the empty-paper listener behind the elements; without this guard
+  /// dragging an element would also marquee-select everything it crosses.
+  bool _pressLandedOnElement = false;
   Offset? _lastDoubleTapLocal;
 
   // Element moving & handle resizing are driven by raw pointer deltas rather
@@ -392,7 +401,7 @@ class EditorCanvasState extends State<EditorCanvas> {
     // never start from such a press: while the user drags that element the
     // marquee would otherwise sweep across every element it passes and drag
     // them all along, corrupting the layout.
-    if (_pointerOnElement) return;
+    if (_pressLandedOnElement) return;
     // Mouse primary drags on empty paper always marquee-select in Select mode.
     // Touch drags marquee when a selection already exists (page already locked);
     // with nothing selected, one-finger touch on empty paper still pans.
@@ -417,7 +426,7 @@ class EditorCanvasState extends State<EditorCanvas> {
     double pxPerMm,
   ) {
     if (event.pointer != _marqueePointer || _marqueeStartLocal == null) return;
-    if (_pointerOnElement) return;
+    if (_pressLandedOnElement) return;
     _marqueeCurrentLocal = event.localPosition;
     if (!_marqueeActive) {
       if ((event.localPosition - _marqueeStartLocal!).distance <= 4.0) {
@@ -443,7 +452,7 @@ class EditorCanvasState extends State<EditorCanvas> {
     double pxPerMm,
   ) {
     if (event.pointer != _marqueePointer) return;
-    if (_pointerOnElement) {
+    if (_pressLandedOnElement) {
       // Press started on an element, not on empty paper: no marquee ran.
       _marqueePointer = null;
       _marqueeStartLocal = null;
@@ -541,8 +550,11 @@ class EditorCanvasState extends State<EditorCanvas> {
       _multiPrevFocalLocal = null;
       _multiPrevSpan = null;
     }
-    if (_activePointers.isEmpty && _pointerOnElement) {
-      setState(() => _pointerOnElement = false);
+    if (_activePointers.isEmpty) {
+      _pressLandedOnElement = false;
+      if (_pointerOnElement) {
+        setState(() => _pointerOnElement = false);
+      }
     }
   }
 
@@ -701,7 +713,7 @@ class EditorCanvasState extends State<EditorCanvas> {
 
                     if (_marqueeActive &&
                         _marqueePointer != null &&
-                        !_pointerOnElement &&
+                        !_pressLandedOnElement &&
                         _marqueeStartLocal != null &&
                         _marqueeCurrentLocal != null)
                       Positioned.fromRect(
@@ -1233,6 +1245,7 @@ class EditorCanvasState extends State<EditorCanvas> {
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (event) {
+          _pressLandedOnElement = true;
           _markElementPointerDown();
           _suppressTapAfterDrag = false;
           if (isPanMode ||
@@ -1497,6 +1510,7 @@ class EditorCanvasState extends State<EditorCanvas> {
       return Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) {
+          _pressLandedOnElement = true;
           _markElementPointerDown();
           if (_resizePointer != null) return;
           _resizePointer = event.pointer;

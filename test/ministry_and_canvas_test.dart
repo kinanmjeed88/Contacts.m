@@ -425,7 +425,7 @@ void main() {
         height: 40,
       );
       ctrl.setElementFlowable(body.id, true);
-      final footerLike = ctrl.addTextElement(
+      final neighbour = ctrl.addTextElement(
         text: 'توقيع وختم',
         x: 20,
         y: 200,
@@ -433,14 +433,19 @@ void main() {
         height: 14,
       );
 
+      // Let the initial pagination settle, then record where the neighbour
+      // lives so the drag can be checked against it.
+      ctrl.reflowText();
       final pagesBefore = ctrl.document.pages.length;
-      final footerBefore = ctrl.activePage.elements.firstWhere(
-        (e) => e.id == footerLike.id,
-      );
+      final neighbourBefore = ctrl.document.pages
+          .expand((p) => p.elements)
+          .firstWhere((e) => e.id == neighbour.id);
+      final totalElementsBefore =
+          ctrl.document.pages.expand((p) => p.elements).length;
 
       // Dragging the body upwards changes the body bottom edge on every frame;
       // without the fix the element below it is repeatedly re-classified as the
-      // flow tail and relocated to another page.
+      // flow tail and relocated between pages mid-gesture.
       final pagesSeen = <int>{};
       for (var i = 1; i <= 10; i++) {
         ctrl.dragElementsBy([body.id], 0, -1.5);
@@ -452,13 +457,29 @@ void main() {
         {pagesBefore},
         reason: 'A live drag must not create or remove pages',
       );
-      final footerAfterDrag = ctrl.document.pages
+      expect(
+        ctrl.document.pages.expand((p) => p.elements).length,
+        totalElementsBefore,
+        reason: 'A live drag must not drop or duplicate elements',
+      );
+      expect(
+        ctrl.document.pages
+            .expand((p) => p.elements)
+            .any((e) => e.id == neighbour.id),
+        isTrue,
+        reason: 'The neighbour element must stay on the document',
+      );
+      final neighbourMidDrag = ctrl.document.pages
           .expand((p) => p.elements)
-          .firstWhere((e) => e.id == footerLike.id);
-      expect(footerAfterDrag.y, footerBefore.y);
-      expect(footerAfterDrag.x, footerBefore.x);
+          .firstWhere((e) => e.id == neighbour.id);
+      expect(
+        (neighbourMidDrag.x, neighbourMidDrag.y),
+        (neighbourBefore.x, neighbourBefore.y),
+        reason: 'While dragging, the neighbour must not be relocated',
+      );
 
-      // The gesture finishes with a single reconciliation pass.
+      // The gesture finishes with a single reconciliation pass, which is the
+      // only place allowed to re-paginate.
       ctrl.reflowText();
       expect(ctrl.document.pages.length, pagesBefore);
       expect(tester.takeException(), isNull);
