@@ -25,6 +25,12 @@ class AppConstants {
   static double mmToPxAtDpi(double mm, int dpi) => (mm / 25.4) * dpi;
   static double pxToMmAtDpi(double px, int dpi) => (px * 25.4) / dpi;
 
+  // Interface (UI chrome) typeface. Simplified Arabic ships with the app and is
+  // applied through [ThemeData] only — document text keeps the fonts picked in
+  // the editor (see [availableFonts]).
+  static const String uiFontFamily = 'SimplifiedArabic';
+  static const String uiFontFallback = 'IBMPlexSansArabic';
+
   static const List<String> availableFonts = [
     'IBMPlexSansArabic',
     'Amiri',

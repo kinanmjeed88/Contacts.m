@@ -50,6 +50,15 @@ class EditorCanvasState extends State<EditorCanvas> {
 
   bool _pointerOnElement = false;
   bool _manipulating = false;
+
+  /// True while the *current* pointer press was consumed by an element (body
+  /// or resize handle). Unlike [_pointerOnElement] — which `_beginManipulation`
+  /// also raises for marquees — this is only set by element handlers, so the
+  /// rubber-band marquee can reliably ignore presses that started on an
+  /// element. The element hit box is translucent, which lets the same press
+  /// reach the empty-paper listener behind the elements; without this guard
+  /// dragging an element would also marquee-select everything it crosses.
+  bool _pressLandedOnElement = false;
   Offset? _lastDoubleTapLocal;
 
   // Element moving & handle resizing are driven by raw pointer deltas rather
@@ -63,6 +72,11 @@ class EditorCanvasState extends State<EditorCanvas> {
   bool _suppressTapAfterDrag = false;
   int? _resizePointer;
   String? _resizeElementId;
+
+  /// Elements locked in when the current body drag started. Only these move
+  /// for the rest of the gesture, so a selection change mid-drag (stray
+  /// marquee, group update…) can never start dragging other elements.
+  Set<String>? _bodySelectionAtDragStart;
 
   String? _lastEditingId;
   String? _lastCellKey;
@@ -366,6 +380,7 @@ class EditorCanvasState extends State<EditorCanvas> {
       _bodyDragPointer = null;
       _bodyDragElementId = null;
       _bodyDragStarted = false;
+      _bodySelectionAtDragStart = null;
       _resizePointer = null;
       _resizeElementId = null;
       _marqueePointer = null;
@@ -381,6 +396,12 @@ class EditorCanvasState extends State<EditorCanvas> {
     if (ctrl.canvasTool != CanvasTool.select || _activePointers.length > 1) {
       return;
     }
+    // A press that lands on an element also bubbles down to this empty-paper
+    // listener (the element hit box is translucent). Rubber-band selection must
+    // never start from such a press: while the user drags that element the
+    // marquee would otherwise sweep across every element it passes and drag
+    // them all along, corrupting the layout.
+    if (_pressLandedOnElement) return;
     // Mouse primary drags on empty paper always marquee-select in Select mode.
     // Touch drags marquee when a selection already exists (page already locked);
     // with nothing selected, one-finger touch on empty paper still pans.
@@ -405,6 +426,7 @@ class EditorCanvasState extends State<EditorCanvas> {
     double pxPerMm,
   ) {
     if (event.pointer != _marqueePointer || _marqueeStartLocal == null) return;
+    if (_pressLandedOnElement) return;
     _marqueeCurrentLocal = event.localPosition;
     if (!_marqueeActive) {
       if ((event.localPosition - _marqueeStartLocal!).distance <= 4.0) {
@@ -430,6 +452,14 @@ class EditorCanvasState extends State<EditorCanvas> {
     double pxPerMm,
   ) {
     if (event.pointer != _marqueePointer) return;
+    if (_pressLandedOnElement) {
+      // Press started on an element, not on empty paper: no marquee ran.
+      _marqueePointer = null;
+      _marqueeStartLocal = null;
+      _marqueeCurrentLocal = null;
+      _marqueeActive = false;
+      return;
+    }
     final wasActive = _marqueeActive;
     if (wasActive) {
       final rect = _marqueeRectMm(pxPerMm);
@@ -460,13 +490,15 @@ class EditorCanvasState extends State<EditorCanvas> {
   }) {
     if (event.pointer != _bodyDragPointer) return;
     final didDrag = _bodyDragStarted;
+    final draggedIds = _bodySelectionAtDragStart;
     _bodyDragPointer = null;
     _bodyDragElementId = null;
     _bodyDragStarted = false;
+    _bodySelectionAtDragStart = null;
     if (didDrag) {
       _suppressTapAfterDrag = true;
       _endManipulation();
-      if (snap) _snapSelectedPosition(ctrl);
+      if (snap) _snapPositions(ctrl, draggedIds);
       ctrl.reflowText();
     }
   }
@@ -518,8 +550,11 @@ class EditorCanvasState extends State<EditorCanvas> {
       _multiPrevFocalLocal = null;
       _multiPrevSpan = null;
     }
-    if (_activePointers.isEmpty && _pointerOnElement) {
-      setState(() => _pointerOnElement = false);
+    if (_activePointers.isEmpty) {
+      _pressLandedOnElement = false;
+      if (_pointerOnElement) {
+        setState(() => _pointerOnElement = false);
+      }
     }
   }
 
@@ -677,6 +712,8 @@ class EditorCanvasState extends State<EditorCanvas> {
                     ),
 
                     if (_marqueeActive &&
+                        _marqueePointer != null &&
+                        !_pressLandedOnElement &&
                         _marqueeStartLocal != null &&
                         _marqueeCurrentLocal != null)
                       Positioned.fromRect(
@@ -1208,6 +1245,7 @@ class EditorCanvasState extends State<EditorCanvas> {
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (event) {
+          _pressLandedOnElement = true;
           _markElementPointerDown();
           _suppressTapAfterDrag = false;
           if (isPanMode ||
@@ -1239,15 +1277,27 @@ class EditorCanvasState extends State<EditorCanvas> {
             if (_bodyDragAccum.distance <= 3.0) return;
             _bodyDragStarted = true;
             _beginManipulation();
-            if (!ctrl.selectedIds.contains(el.id)) ctrl.selectElement(el.id);
             ctrl.recordSnapshotForDragStart();
+            // Authoritative drag target: dragging an element that is *not*
+            // part of the current selection makes it the sole selection, so a
+            // whole multi-selection only moves when the press really started
+            // on one of its members.
+            if (!ctrl.selectedIds.contains(el.id)) {
+              ctrl.selectElement(el.id);
+            }
+            _bodySelectionAtDragStart = Set<String>.from(ctrl.selectedIds);
           }
           final delta = event.localDelta;
-          ctrl.moveSelectedBy(
-            delta.dx / pxPerMm,
-            delta.dy / pxPerMm,
-            recordHistory: false,
-          );
+          final selection = _bodySelectionAtDragStart;
+          if (selection == null) {
+            ctrl.dragSelectedBy(delta.dx / pxPerMm, delta.dy / pxPerMm);
+          } else {
+            ctrl.dragElementsBy(
+              selection,
+              delta.dx / pxPerMm,
+              delta.dy / pxPerMm,
+            );
+          }
         },
         onPointerUp: (event) => _finishBodyDrag(event, ctrl, snap: true),
         onPointerCancel: (event) => _finishBodyDrag(event, ctrl, snap: false),
@@ -1387,11 +1437,15 @@ class EditorCanvasState extends State<EditorCanvas> {
   static bool editingElHidden(DocElement el, DocumentController ctrl) =>
       ctrl.editingElementId != el.id;
 
-  void _snapSelectedPosition(DocumentController ctrl) {
+  /// Grid-snaps exactly the elements that took part in the finished gesture
+  /// ([ids]) instead of whatever happens to be selected by then.
+  void _snapPositions(DocumentController ctrl, Set<String>? ids) {
     if (!ctrl.snapToGrid) return;
+    final targets = ids ?? ctrl.selectedIds;
+    if (targets.isEmpty) return;
     final updates = <DocElement>[];
-    for (final el in ctrl.selectedElements) {
-      if (el.locked) continue;
+    for (final el in ctrl.activePage.elements) {
+      if (!targets.contains(el.id) || el.locked) continue;
       final sx = ctrl.snapValue(el.x);
       final sy = ctrl.snapValue(el.y);
       if ((sx - el.x).abs() > 0.01 || (sy - el.y).abs() > 0.01) {
@@ -1456,6 +1510,7 @@ class EditorCanvasState extends State<EditorCanvas> {
       return Listener(
         behavior: HitTestBehavior.opaque,
         onPointerDown: (event) {
+          _pressLandedOnElement = true;
           _markElementPointerDown();
           if (_resizePointer != null) return;
           _resizePointer = event.pointer;

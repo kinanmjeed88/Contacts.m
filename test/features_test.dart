@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:kutub_studio/core/constants.dart';
 import 'package:kutub_studio/core/theme.dart';
 import 'package:kutub_studio/core/theme_controller.dart';
 import 'package:kutub_studio/domain/document_models.dart';
@@ -38,6 +39,40 @@ void main() {
       // light + dark themes must both build without throwing
       expect(AppTheme.lightTheme().brightness, Brightness.light);
       expect(AppTheme.darkTheme().brightness, Brightness.dark);
+    });
+
+    test('interface font is Simplified Arabic with the bundled fallback',
+        () {
+      // The UI chrome must use Simplified Arabic in both modes, while the
+      // document fonts stay untouched. IBM Plex Sans Arabic remains only as a
+      // fallback for the handful of signs Simplified Arabic does not carry.
+      for (final theme in [AppTheme.lightTheme(), AppTheme.darkTheme()]) {
+        // Every text role (body, title, label, headline) follows the UI font.
+        for (final style in [
+          theme.textTheme.bodyMedium,
+          theme.textTheme.bodySmall,
+          theme.textTheme.titleMedium,
+          theme.textTheme.labelLarge,
+          theme.textTheme.headlineSmall,
+        ]) {
+          expect(style?.fontFamily, AppConstants.uiFontFamily);
+          expect(style?.fontFamilyFallback, [AppConstants.uiFontFallback]);
+        }
+        // Widgets that have their own text styles must not fall back to Plex.
+        expect(theme.snackBarTheme.contentTextStyle?.fontFamily,
+            AppConstants.uiFontFamily);
+        expect(theme.tooltipTheme.textStyle?.fontFamily,
+            AppConstants.uiFontFamily);
+        // AppBar titles inherit TextTheme.titleLarge (see AppBar.defaults).
+        expect(theme.appBarTheme.titleTextStyle, isNull);
+      }
+
+      // Document text keeps the editor fonts: Simplified Arabic is *not*
+      // offered as a document font, and the default document font is the
+      // first entry of the editor list.
+      expect(AppConstants.availableFonts, isNot(contains('SimplifiedArabic')));
+      expect(DocTextStyle.defaultFontFamily, AppConstants.availableFonts.first);
+      expect(const DocTextStyle().fontFamily, AppConstants.availableFonts.first);
     });
 
     test('invalid stored value falls back to system mode', () async {

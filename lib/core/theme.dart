@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'constants.dart';
+
 /// Central light/dark design tokens for the studio.
 ///
 /// Every widget resolves its colours through [AppTheme] / `Theme.of(context)`
@@ -83,7 +85,10 @@ class AppTheme {
       brightness: colorScheme.brightness,
       colorScheme: colorScheme,
       canvasColor: canvas,
-      fontFamily: 'IBMPlexSansArabic',
+      // UI chrome uses Simplified Arabic; the bundled IBM Plex Sans Arabic is
+      // kept as a fallback for the few signs it does not carry (⌘, ：, arrows).
+      fontFamily: AppConstants.uiFontFamily,
+      fontFamilyFallback: const [AppConstants.uiFontFallback],
       scaffoldBackgroundColor: scaffold,
       appBarTheme: AppBarTheme(
         backgroundColor: dark ? darkSurface : primaryNavy,
@@ -202,7 +207,8 @@ class AppTheme {
         behavior: SnackBarBehavior.floating,
         backgroundColor: dark ? darkSurfaceAlt : primaryNavy,
         contentTextStyle: const TextStyle(
-          fontFamily: 'IBMPlexSansArabic',
+          fontFamily: AppConstants.uiFontFamily,
+          fontFamilyFallback: [AppConstants.uiFontFallback],
           color: Colors.white,
         ),
       ),
@@ -216,7 +222,8 @@ class AppTheme {
           borderRadius: BorderRadius.circular(6),
         ),
         textStyle: const TextStyle(
-          fontFamily: 'IBMPlexSansArabic',
+          fontFamily: AppConstants.uiFontFamily,
+          fontFamilyFallback: [AppConstants.uiFontFallback],
           fontSize: 12,
           color: Colors.white,
         ),

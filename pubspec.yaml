@@ -51,6 +51,13 @@ flutter:
     - assets/logos/
     - assets/icon/app_icon.png
   fonts:
+    # Interface typeface: Simplified Arabic (Regular + Bold). Used only for the
+    # app UI chrome — document text keeps the fonts chosen in the editor.
+    - family: SimplifiedArabic
+      fonts:
+        - asset: assets/fonts/SimplifiedArabic-Regular.ttf
+        - asset: assets/fonts/SimplifiedArabic-Bold.ttf
+          weight: 700
     - family: IBMPlexSansArabic
       fonts:
         - asset: assets/fonts/IBMPlexSansArabic-Regular.ttf

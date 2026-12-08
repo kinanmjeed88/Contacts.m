@@ -317,7 +317,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
                 FlipCoinThemeSwitch(
                   controller: _themeController,
-                  size: 44,
+                  size: 30,
                 ),
                 const SizedBox(width: 6),
               ],
